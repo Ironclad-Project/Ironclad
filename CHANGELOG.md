@@ -48,6 +48,11 @@ release changes.
 - Add support for `MSG_NOWAIT` for `recvfrom`.
 - Fix allocations for devices that only reach the first 4 GiB of memory, like
   RTL8139 cards, failing once the kernel is using memory past 4 GiB.
+- Add support for FAT12 and FAT16, and fix the times reported for FAT files.
+- Look up FAT names regardless of the case of ASCII letters.
+- Add support for FAT long filenames, keeping files reachable by their short
+  names.
+- Add write support for FAT filesystems.
 
 ### Breaking changes
 

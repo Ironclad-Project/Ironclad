@@ -344,7 +344,7 @@ package body VFS is
       case Mounts (Key).Mounted_FS is
          when FS_DEV => Dev.Get_Block_Size (Mounts (Key).FS_Data, Size);
          when FS_EXT => EXT.Get_Block_Size (Mounts (Key).FS_Data, Size);
-         when FS_FAT => Size := FAT.Get_Block_Size (Mounts (Key).FS_Data);
+         when FS_FAT => FAT.Get_Block_Size (Mounts (Key).FS_Data, Size);
       end case;
    end Get_Block_Size;
 
@@ -353,7 +353,7 @@ package body VFS is
       case Mounts (Key).Mounted_FS is
          when FS_DEV => Dev.Get_Fragment_Size (Mounts (Key).FS_Data, Size);
          when FS_EXT => EXT.Get_Fragment_Size (Mounts (Key).FS_Data, Size);
-         when FS_FAT => Size := FAT.Get_Fragment_Size (Mounts (Key).FS_Data);
+         when FS_FAT => FAT.Get_Fragment_Size (Mounts (Key).FS_Data, Size);
       end case;
    end Get_Fragment_Size;
 
@@ -362,7 +362,7 @@ package body VFS is
       case Mounts (Key).Mounted_FS is
          when FS_DEV => Dev.Get_Size (Mounts (Key).FS_Data, Size);
          when FS_EXT => EXT.Get_Size (Mounts (Key).FS_Data, Size);
-         when FS_FAT => Size := FAT.Get_Size (Mounts (Key).FS_Data);
+         when FS_FAT => FAT.Get_Size (Mounts (Key).FS_Data, Size);
       end case;
    end Get_Size;
 
@@ -371,13 +371,13 @@ package body VFS is
       case Mounts (Key).Mounted_FS is
          when FS_DEV => Dev.Get_Inode_Count (Mounts (Key).FS_Data, Count);
          when FS_EXT => EXT.Get_Inode_Count (Mounts (Key).FS_Data, Count);
-         when FS_FAT => Count := FAT.Get_Inode_Count (Mounts (Key).FS_Data);
+         when FS_FAT => FAT.Get_Inode_Count (Mounts (Key).FS_Data, Count);
       end case;
    end Get_Inode_Count;
 
    procedure Get_Free_Blocks
-      (Key                : FS_Handle;
-       Free_Blocks        : out Unsigned_64;
+      (Key               : FS_Handle;
+       Free_Blocks       : out Unsigned_64;
        Free_Unprivileged : out Unsigned_64)
    is
       FB : Unsigned_64 renames Free_Blocks;
@@ -454,6 +454,7 @@ package body VFS is
       Symlink_Len     : Natural;
       Symlink_Path    : String_Acc := null;
       Checked_Start   : Boolean := False;
+      Found_Ino       : File_Inode_Number;
       Dir_Entries     : Directory_Entities_Acc := new Directory_Entities'
          [1 .. 20 =>
             (Inode_Number => 0,
@@ -528,6 +529,24 @@ package body VFS is
                goto Not_Allowed_Return;
             end if;
             Checked_Start := True;
+         end if;
+
+         --  FAT compares names in ways of its own, so it looks them up itself.
+         if Mounts (Actual_Key).Mounted_FS = FS_FAT then
+            FAT.Lookup
+               (FS_Data => Mounts (Actual_Key).FS_Data,
+                Ino     => Actual_Ino,
+                Name    => Path (Path'First + Path_Idx ..
+                                 Path'First + Path_Last),
+                Target  => Found_Ino,
+                Success => Success);
+            if Success /= FS_Success then
+               goto Not_Found_Return;
+            end if;
+            Orig_Key   := Actual_Key;
+            Orig_Ino   := Actual_Ino;
+            Actual_Ino := Found_Ino;
+            goto Found_Entry;
          end if;
 
          --  Read the entries of current directory, check if the component
@@ -813,7 +832,12 @@ package body VFS is
                (Mounts (Final_Key).FS_Data, Final_Ino,
                 Path (Path'Last - Parent_Idx + 1 .. Child_End), Kind, Mode,
                 User, Status, Made_Ino);
-         when FS_FAT | FS_DEV =>
+         when FS_FAT =>
+            FAT.Create_Node
+               (Mounts (Final_Key).FS_Data, Final_Ino,
+                Path (Path'Last - Parent_Idx + 1 .. Child_End), Kind, Mode,
+                User, Status, Made_Ino);
+         when FS_DEV =>
             Status := FS_Not_Supported;
       end case;
       if Status = FS_Success then
@@ -981,7 +1005,16 @@ package body VFS is
                 Target (Target'Last - Parent_Idx_Target + 1 ..
                         Child_End_Target),
                 Keep, User, Status);
-         when FS_FAT | FS_DEV =>
+         when FS_FAT =>
+            FAT.Rename
+               (Mounts (Final_Key_Source).FS_Data, Final_Ino_Source,
+                Source (Source'Last - Parent_Idx_Source + 1 ..
+                        Child_End_Source),
+                Final_Ino_Target,
+                Target (Target'Last - Parent_Idx_Target + 1 ..
+                        Child_End_Target),
+                Keep, User, Status);
+         when FS_DEV =>
             Status := FS_Not_Supported;
       end case;
    end Rename;
@@ -1018,7 +1051,12 @@ package body VFS is
                (Mounts (Final_Key).FS_Data, Final_Ino,
                 Path (Path'Last - Parent_Idx + 1 .. Child_End), User, Do_Dir,
                 Status);
-         when FS_FAT | FS_DEV =>
+         when FS_FAT =>
+            FAT.Unlink
+               (Mounts (Final_Key).FS_Data, Final_Ino,
+                Path (Path'Last - Parent_Idx + 1 .. Child_End), User, Do_Dir,
+                Status);
+         when FS_DEV =>
             Status := FS_Not_Supported;
       end case;
    end Unlink;
@@ -1153,8 +1191,13 @@ package body VFS is
                 Ret_Count,
                 Success);
          when FS_FAT =>
-            Ret_Count := 0;
-            Success   := FS_Not_Supported;
+            FAT.Write
+               (Mounts (Key).FS_Data,
+                Ino,
+                Offset,
+                Data,
+                Ret_Count,
+                Success);
       end case;
    end Write;
 
@@ -1190,7 +1233,7 @@ package body VFS is
          when FS_DEV =>
             Status := FS_Invalid_Value;
          when FS_FAT =>
-            Status := FS_Not_Supported;
+            FAT.Truncate (Mounts (Key).FS_Data, Ino, New_Size, Status);
       end case;
    end Truncate;
 
@@ -1302,7 +1345,7 @@ package body VFS is
       case Mounts (Key).Mounted_FS is
          when FS_DEV => Dev.Synchronize (Mounts (Key).FS_Data, Status);
          when FS_EXT => EXT.Synchronize (Mounts (Key).FS_Data, Status);
-         when FS_FAT => Status := FS_Not_Supported;
+         when FS_FAT => FAT.Synchronize (Mounts (Key).FS_Data, Status);
       end case;
    end Synchronize;
 
@@ -1321,7 +1364,7 @@ package body VFS is
          when FS_EXT =>
             EXT.Synchronize (Mounts (Key).FS_Data, Ino, Data_Only, Status);
          when FS_FAT =>
-            Status := FS_Success;
+            FAT.Synchronize (Mounts (Key).FS_Data, Ino, Data_Only, Status);
       end case;
    end Synchronize;
 
@@ -1335,7 +1378,9 @@ package body VFS is
       case Mounts (Key).Mounted_FS is
          when FS_EXT =>
             EXT.Change_Mode (Mounts (Key).FS_Data, Ino, Mode, Status);
-         when FS_FAT | FS_DEV =>
+         when FS_FAT =>
+            FAT.Change_Mode (Mounts (Key).FS_Data, Ino, Mode, Status);
+         when FS_DEV =>
             Status := FS_Not_Supported;
       end case;
    end Change_Mode;
@@ -1352,7 +1397,10 @@ package body VFS is
          when FS_EXT =>
             EXT.Change_Owner
                (Mounts (Key).FS_Data, Ino, Owner, Group, Status);
-         when FS_FAT | FS_DEV =>
+         when FS_FAT =>
+            FAT.Change_Owner
+               (Mounts (Key).FS_Data, Ino, Owner, Group, Status);
+         when FS_DEV =>
             Status := FS_Not_Supported;
       end case;
    end Change_Owner;
@@ -1404,7 +1452,11 @@ package body VFS is
             EXT.Change_Access_Times
                (Mounts (Key).FS_Data, Ino, Access_Seconds, Access_Nanoseconds,
                 Modify_Seconds, Modify_Nanoseconds, Status);
-         when FS_FAT | FS_DEV =>
+         when FS_FAT =>
+            FAT.Change_Access_Times
+               (Mounts (Key).FS_Data, Ino, Access_Seconds, Access_Nanoseconds,
+                Modify_Seconds, Modify_Nanoseconds, Status);
+         when FS_DEV =>
             Status := FS_Not_Supported;
       end case;
    end Change_Access_Times;
@@ -1596,10 +1648,10 @@ package body VFS is
 
    function Is_Read_Only_FS (Key : FS_Handle) return Boolean is
    begin
-      --  devfs keeps nothing on a device, and the FAT driver writes nothing.
+      --  devfs keeps nothing on a device, so there is nothing to write to.
       case Mounts (Key).Mounted_FS is
          when FS_EXT => return EXT.Is_Read_Only (Mounts (Key).FS_Data);
-         when FS_FAT => return True;
+         when FS_FAT => return FAT.Is_Read_Only (Mounts (Key).FS_Data);
          when FS_DEV => return False;
       end case;
    end Is_Read_Only_FS;

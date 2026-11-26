@@ -6004,8 +6004,32 @@ was not, and @code{noatime} is what an EXT mount effectively gets.
 @node File Allocation Table (FAT)
 @section File Allocation Table (FAT)
 
-Ironclad's FAT support is really rough. Only read-only FAT32 is supported.
-No special @code{devctl} calls are provided. Long filenames are not supported.
+FAT12, FAT16, and FAT32 are supported for reading and writing, along with the
+long filenames that VFAT adds. No special @code{devctl} calls are provided.
+
+@subsection Ironclad support quirks
+
+FAT has no owners or permissions, Ironclad displays this as everything being
+owned by user and group @code{0} and with mode @code{0755}, read-only files
+have @code{0222} as mode.
+
+@code{chmod} only sets or clears that attribute, and only for files, while
+@code{chown} fails for anything but user and group 0. There are no symbolic or
+hard links.
+
+Inode numbers come from where the entry of a file is on the device. A file
+moved by @code{rename} keeps its number, though only for as long as the
+filesystem stays mounted, as there is nowhere on the device to keep it.
+
+Names are looked up and compared regardless of the case of ASCII letters, and a
+file can be reached by its short name as well as by its long one. Letters past
+ASCII are compared as they are. Names that end in a dot or a space are refused,
+as those get dropped elsewhere. A name that only has a short entry is shown by
+taking the code page of the entry to be 437.
+
+Times are taken to be UTC. FAT keeps modification times to 2 seconds and access
+times to the day, and access times are only updated by writes and
+@code{utimensat}, whatever the mount is asked for.
 
 @node Devices and their properties
 @chapter Devices and their properties
