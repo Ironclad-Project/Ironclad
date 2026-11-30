@@ -46,7 +46,8 @@ package IPC.Socket is
        Is_Broken,     --  The other end of the connection is gone for good.
        Would_Block,   --  The socket would block, and we don't want that.
        Is_Too_Big,    --  The message is bigger than the socket can take.
-       Is_Interrupted); --  A blocking wait was given up, see Scheduler.
+       Is_Interrupted, --  A blocking wait was given up, see Scheduler.
+       Is_Reset);     --  The connection was reset, or given up.
 
    --  Default size in bytes of a socket buffer.
    Default_Socket_Size : constant Natural;
@@ -474,10 +475,11 @@ private
        Success     : out Socket_Status);
 
    procedure Inner_IPv4_Write
-      (Sock      : Socket_Acc;
-       Data      : Devices.Operation_Data;
-       Ret_Count : out Natural;
-       Success   : out Socket_Status);
+      (Sock        : Socket_Acc;
+       Data        : Devices.Operation_Data;
+       Is_Blocking : Boolean;
+       Ret_Count   : out Natural;
+       Success     : out Socket_Status);
    ----------------------------------------------------------------------------
    --  UNIX socket fun.
    type Bound_Socket is record

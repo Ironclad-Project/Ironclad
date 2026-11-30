@@ -151,6 +151,10 @@ package body Networking.Stack with SPARK_Mode => Off is
       Eth_Hdr    : Ethernet.Ethernet_Header;
       Parse_Ok   : Boolean;
       Arp_Reply  : ARP.ARP_Packet;
+
+      use type Time.Timestamp;
+      Start_Time : Time.Timestamp;
+      Now_Time   : Time.Timestamp;
    begin
       --  First check cache.
       ARP.Lookup (Target, Result);
@@ -172,15 +176,18 @@ package body Networking.Stack with SPARK_Mode => Off is
             goto Continue;
          end if;
 
-         --  Wait for reply (simple polling, should have timeout).
-         for Wait_Iter in 1 .. 1000 loop
+         --  Wait up to a second for the reply.
+         Arch.Clocks.Get_Monotonic_Time (Start_Time);
+         loop
             ARP.Lookup (Target, Result);
             if Result /= [0, 0, 0, 0, 0, 0] then
                Success := True;
                return;
             end if;
 
-            Devices.Read (Dev, 0, Recv_Buf, Recv_Count, Recv_Stat);
+            Devices.Read
+               (Dev, 0, Recv_Buf, Recv_Count, Recv_Stat,
+                Is_Blocking => False);
             if Recv_Stat = Devices.Dev_Success and then
                Recv_Count >= Ethernet.Header_Size + ARP.ARP_Packet_Size
             then
@@ -226,6 +233,9 @@ package body Networking.Stack with SPARK_Mode => Off is
                   end if;
                end if;
             end if;
+            Arch.Clocks.Get_Monotonic_Time (Now_Time);
+            exit when Now_Time - Start_Time >=
+               (Seconds => 1, Nanoseconds => 0);
             Scheduler.Yield_If_Able;
          end loop;
 
@@ -256,14 +266,19 @@ package body Networking.Stack with SPARK_Mode => Off is
       Recv_Stat : Devices.Dev_Status;
    begin
       Taken := False;
+
+      --  Frames are processed in the order they are read.
+      Synchronization.Seize (Stack_Mutex);
       Devices.Read
          (Dev, 0, Recv_Buf, Recv_Cnt, Recv_Stat, Is_Blocking => False);
       if Recv_Stat = Devices.Dev_Success and Recv_Cnt > 0 then
          Taken := True;
          Process_Received_Frame (Dev, Recv_Buf (1 .. Recv_Cnt));
       end if;
+      Synchronization.Release (Stack_Mutex);
    exception
       when Constraint_Error =>
+         Synchronization.Release (Stack_Mutex);
          Taken := False;
    end Take_Frame;
 
@@ -338,6 +353,7 @@ package body Networking.Stack with SPARK_Mode => Off is
          (Seconds => 5, Nanoseconds => 0);
       Start_Time   : Time.Timestamp;
       Now_Time     : Time.Timestamp;
+      Syn_Time     : Time.Timestamp;
    begin
       Handle := Invalid_TCP_Handle;
       Success := False;
@@ -385,7 +401,9 @@ package body Networking.Stack with SPARK_Mode => Off is
           Recv_Len    => 0,
           Send_Buffer => [others => 0],
           Send_Len    => 0,
-          Recv_Timeout => (Seconds => 5, Nanoseconds => 0)); --  5 secs default
+          Rtx_Time    => (Seconds => 0, Nanoseconds => 0),
+          Rtx_Count   => 0,
+          Recv_Timeout => (Seconds => 0, Nanoseconds => 0));
 
       TCP_Connections (Slot) := (In_Use => True, Conn => Conn, Dev => Dev);
       Synchronization.Release (TCP_Mutex);
@@ -399,9 +417,10 @@ package body Networking.Stack with SPARK_Mode => Off is
          return;
       end if;
 
-      --  Wait up to five seconds, the connection's default receive timeout,
-      --  for the answer to the SYN.
+      --  Wait up to five seconds for the answer to the SYN, which is sent
+      --  again every second.
       Arch.Clocks.Get_Monotonic_Time (Start_Time);
+      Syn_Time := Start_Time;
       loop
          Take_Frames (Dev);
          if Conn.State = TCP.State_Established then
@@ -411,7 +430,11 @@ package body Networking.Stack with SPARK_Mode => Off is
          end if;
          Arch.Clocks.Get_Monotonic_Time (Now_Time);
          exit when Now_Time - Start_Time >= Connect_Wait or else
-            Scheduler.Is_Doomed;
+            Conn.State = TCP.State_Closed or else Scheduler.Is_Doomed;
+         if Now_Time - Syn_Time >= (Seconds => 1, Nanoseconds => 0) then
+            Syn_Time := Now_Time;
+            Send_TCP_Packet (Conn, Dev, Syn_Hdr, Empty_Payload, Send_Ok);
+         end if;
          Scheduler.Yield_If_Able;
       end loop;
 
@@ -465,7 +488,9 @@ package body Networking.Stack with SPARK_Mode => Off is
           Recv_Len    => 0,
           Send_Buffer => [others => 0],
           Send_Len    => 0,
-          Recv_Timeout => (Seconds => 0, Nanoseconds => 0)); --  5 secs default
+          Rtx_Time    => (Seconds => 0, Nanoseconds => 0),
+          Rtx_Count   => 0,
+          Recv_Timeout => (Seconds => 0, Nanoseconds => 0));
 
       TCP_Connections (Slot) := (In_Use => True, Conn => Conn, Dev => Dev);
       Synchronization.Release (TCP_Mutex);
@@ -493,25 +518,85 @@ package body Networking.Stack with SPARK_Mode => Off is
       Success := False;
    end TCP_Accept;
 
-   procedure TCP_Send
-      (Handle  : TCP_Conn_Handle;
-       Data    : Devices.Operation_Data;
-       Sent    : out Natural;
-       Success : out Boolean)
+   procedure TCP_Output
+      (Conn  : TCP.TCP_Connection_Acc;
+       Dev   : Devices.Device_Handle;
+       Probe : Boolean := False)
    is
-      Conn    : TCP.TCP_Connection_Acc;
-      Dev     : Devices.Device_Handle;
+      Sent, Len, Window : Natural;
       Tcp_Hdr : TCP.TCP_Header;
       Send_Ok : Boolean;
-      To_Send : Natural;
-      --  Local copies to avoid holding mutex during send.
-      Local_Port  : Unsigned_16;
-      Remote_Port : Unsigned_16;
-      Send_Next   : Unsigned_32;
-      Recv_Next   : Unsigned_32;
-      Recv_Window : Unsigned_16;
-      Local_IP    : IPv4_Address;
-      Remote_IP   : IPv4_Address;
+   begin
+      Window := Natural (Conn.Send_Window);
+      if Probe then
+         Window := Natural'Max (Window, 1);
+      end if;
+
+      loop
+         Sent := Natural (Conn.Send_Next - Conn.Send_Unack);
+         exit when Sent >= Conn.Send_Len or Sent >= Window;
+         Len := Natural'Min
+            (TCP.Max_Segment_Size,
+             Natural'Min (Conn.Send_Len, Window) - Sent);
+
+         Tcp_Hdr := TCP.Generate_Data
+            (Conn.Local_Port, Conn.Remote_Port, Conn.Send_Next,
+             Conn.Recv_Next, Conn.Recv_Window, Conn.Local_IP, Conn.Remote_IP,
+             Conn.Send_Buffer (Sent + 1 .. Sent + Len));
+         Conn.Send_Next := Conn.Send_Next + Unsigned_32 (Len);
+         Send_TCP_Packet
+            (Conn, Dev, Tcp_Hdr, Conn.Send_Buffer (Sent + 1 .. Sent + Len),
+             Send_Ok);
+         exit when Probe or not Send_Ok;
+      end loop;
+   exception
+      when Constraint_Error =>
+         null;
+   end TCP_Output;
+
+   procedure TCP_Check_Timer
+      (Conn : TCP.TCP_Connection_Acc;
+       Dev  : Devices.Device_Handle)
+   is
+      use type Time.Timestamp;
+      Now : Time.Timestamp;
+   begin
+      if Conn.Send_Len = 0 or else Conn.State = TCP.State_Closed then
+         return;
+      end if;
+
+      --  A second at first, doubled each time up to 32.
+      Arch.Clocks.Get_Monotonic_Time (Now);
+      if Conn.Rtx_Time +
+         (Seconds     => 2 ** Natural'Min (Conn.Rtx_Count, 5),
+          Nanoseconds => 0) >= Now
+      then
+         return;
+      end if;
+
+      if Conn.Rtx_Count >= Max_Retransmits then
+         Conn.State := TCP.State_Closed;
+         return;
+      end if;
+      Conn.Rtx_Time  := Now;
+      Conn.Rtx_Count := Conn.Rtx_Count + 1;
+      Conn.Send_Next := Conn.Send_Unack;
+      TCP_Output (Conn, Dev, Probe => True);
+   exception
+      when Constraint_Error =>
+         null;
+   end TCP_Check_Timer;
+
+   procedure TCP_Send
+      (Handle      : TCP_Conn_Handle;
+       Data        : Devices.Operation_Data;
+       Is_Blocking : Boolean;
+       Sent        : out Natural;
+       Success     : out Boolean)
+   is
+      Conn  : TCP.TCP_Connection_Acc;
+      Dev   : Devices.Device_Handle;
+      Count : Natural;
    begin
       Sent := 0;
       Success := False;
@@ -525,58 +610,36 @@ package body Networking.Stack with SPARK_Mode => Off is
       Conn := TCP_Connections (Handle).Conn;
       Dev := TCP_Connections (Handle).Dev;
 
-      Synchronization.Seize (Conn.Mutex);
-
-      if Conn.State /= TCP.State_Established then
-         Synchronization.Release (Conn.Mutex);
-         return;
-      end if;
-
-      --  Send data in segments.
-      To_Send := Data'Length;
-      if To_Send > TCP.Max_Segment_Size then
-         To_Send := TCP.Max_Segment_Size;
-      end if;
-      if To_Send > Natural (Conn.Send_Window) then
-         To_Send := Natural (Conn.Send_Window);
-      end if;
-
-      if To_Send > 0 then
-         --  Copy connection parameters before releasing mutex.
-         Local_Port  := Conn.Local_Port;
-         Remote_Port := Conn.Remote_Port;
-         Send_Next   := Conn.Send_Next;
-         Recv_Next   := Conn.Recv_Next;
-         Recv_Window := Conn.Recv_Window;
-         Local_IP    := Conn.Local_IP;
-         Remote_IP   := Conn.Remote_IP;
-
-         --  Update Send_Next before releasing mutex.
-         Conn.Send_Next := Conn.Send_Next + Unsigned_32 (To_Send);
-         Synchronization.Release (Conn.Mutex);
-
-         Tcp_Hdr := TCP.Generate_Data
-            (Local_Port, Remote_Port,
-             Send_Next, Recv_Next,
-             Recv_Window,
-             Local_IP, Remote_IP,
-             Data (Data'First .. Data'First + To_Send - 1));
-
-         Send_TCP_Packet (Conn, Dev, Tcp_Hdr,
-                          Data (Data'First .. Data'First + To_Send - 1),
-                          Send_Ok);
-         if Send_Ok then
-            Sent := To_Send;
-            Success := True;
-         else
-            --  Roll back Send_Next on failure.
-            Synchronization.Seize (Conn.Mutex);
-            Conn.Send_Next := Conn.Send_Next - Unsigned_32 (To_Send);
+      loop
+         Take_Frames (Dev);
+         Synchronization.Seize (Conn.Mutex);
+         TCP_Check_Timer (Conn, Dev);
+         if Conn.State /= TCP.State_Established and
+            Conn.State /= TCP.State_Close_Wait
+         then
             Synchronization.Release (Conn.Mutex);
+            exit;
          end if;
-      else
+
+         Count := Natural'Min
+            (Data'Length - Sent, Conn.Send_Buffer'Length - Conn.Send_Len);
+         if Count > 0 then
+            if Conn.Send_Len = 0 then
+               Arch.Clocks.Get_Monotonic_Time (Conn.Rtx_Time);
+            end if;
+            Conn.Send_Buffer (Conn.Send_Len + 1 .. Conn.Send_Len + Count) :=
+               Data (Data'First + Sent .. Data'First + Sent + Count - 1);
+            Conn.Send_Len := Conn.Send_Len + Count;
+            Sent := Sent + Count;
+            TCP_Output (Conn, Dev);
+         end if;
          Synchronization.Release (Conn.Mutex);
-      end if;
+
+         exit when Sent = Data'Length or else not Is_Blocking or else
+            Scheduler.Is_Interrupted or else Scheduler.Is_Doomed;
+         Scheduler.Yield_If_Able;
+      end loop;
+      Success := Sent > 0;
    exception
       when Constraint_Error =>
          Success := False;
@@ -625,6 +688,7 @@ package body Networking.Stack with SPARK_Mode => Off is
       loop
          Take_Frames (Dev);
          Synchronization.Seize (Conn.Mutex);
+         TCP_Check_Timer (Conn, Dev);
 
          if Conn.Recv_Len > 0 then
             --  Data available, copy it out.
@@ -645,9 +709,7 @@ package body Networking.Stack with SPARK_Mode => Off is
          end if;
 
          --  No data available. Check connection state.
-         if Conn.State = TCP.State_Close_Wait or else
-            Conn.State = TCP.State_Closed
-         then
+         if Conn.State = TCP.State_Close_Wait then
             --  Connection closed, return EOF.
             Synchronization.Release (Conn.Mutex);
             Success := True;  --  EOF is success with Received=0.
@@ -699,6 +761,10 @@ package body Networking.Stack with SPARK_Mode => Off is
       Send_Ok : Boolean;
       Empty_Payload : constant Devices.Operation_Data (1 .. 0) :=
          [others => 0];
+
+      use type Time.Timestamp;
+      Start_Time : Time.Timestamp;
+      Now_Time   : Time.Timestamp;
    begin
       if Handle = Invalid_TCP_Handle or else
          not TCP_Connections (Handle).In_Use
@@ -710,10 +776,23 @@ package body Networking.Stack with SPARK_Mode => Off is
       Conn := TCP_Connections (Handle).Conn;
       Dev := TCP_Connections (Handle).Dev;
 
+      --  Give what was sent up to five seconds to be acknowledged.
+      Arch.Clocks.Get_Monotonic_Time (Start_Time);
+      loop
+         TCP_Take_Frames (Handle);
+         exit when Conn.Send_Len = 0 or else
+            Conn.State = TCP.State_Closed or else Scheduler.Is_Doomed;
+         Arch.Clocks.Get_Monotonic_Time (Now_Time);
+         exit when Now_Time - Start_Time >= (Seconds => 5, Nanoseconds => 0);
+         Scheduler.Yield_If_Able;
+      end loop;
+
       Synchronization.Seize (Conn.Mutex);
 
       --  Send FIN if connected.
-      if Conn.State = TCP.State_Established then
+      if Conn.State = TCP.State_Established or
+         Conn.State = TCP.State_Close_Wait
+      then
          --  Copy parameters and release mutex before sending to avoid deadlock
          --  with whoever hands the stack a frame for this connection, which
          --  also acquires Conn.Mutex.
@@ -726,22 +805,41 @@ package body Networking.Stack with SPARK_Mode => Off is
             Remote_IP   : constant IPv4_Address := Conn.Remote_IP;
          begin
             Conn.State := TCP.State_Fin_Wait_1;
+            Conn.Send_Next := Send_Next + 1;
             Synchronization.Release (Conn.Mutex);
 
             Fin_Hdr := TCP.Generate_FIN
                (Local_Port, Remote_Port, Send_Next, Recv_Next,
                 Local_IP, Remote_IP);
-            Send_TCP_Packet (Conn, Dev, Fin_Hdr, Empty_Payload, Send_Ok);
+
+            --  Send it again each second until it is acknowledged.
+            for Try in 1 .. 4 loop
+               Send_TCP_Packet (Conn, Dev, Fin_Hdr, Empty_Payload, Send_Ok);
+               Arch.Clocks.Get_Monotonic_Time (Start_Time);
+               loop
+                  Take_Frames (Dev);
+                  Arch.Clocks.Get_Monotonic_Time (Now_Time);
+                  exit when Conn.State = TCP.State_Closed or else
+                     Scheduler.Is_Doomed or else
+                     Now_Time - Start_Time >=
+                        (Seconds => 1, Nanoseconds => 0);
+                  Scheduler.Yield_If_Able;
+               end loop;
+               exit when Conn.State = TCP.State_Closed or else
+                  Scheduler.Is_Doomed;
+            end loop;
          end;
       else
          Synchronization.Release (Conn.Mutex);
       end if;
 
-      --  Clean up.
+      --  Clean up, while no frame is being processed for the connection.
+      Synchronization.Seize (Stack_Mutex);
       Synchronization.Seize (TCP_Mutex);
       TCP_Connections (Handle).In_Use := False;
       Free (TCP_Connections (Handle).Conn);
       Synchronization.Release (TCP_Mutex);
+      Synchronization.Release (Stack_Mutex);
 
       Handle := Invalid_TCP_Handle;
    exception
@@ -774,6 +872,22 @@ package body Networking.Stack with SPARK_Mode => Off is
       when Constraint_Error =>
          return False;
    end TCP_Has_Data;
+
+   procedure TCP_Take_Frames (Handle : TCP_Conn_Handle) is
+      Conn : TCP.TCP_Connection_Acc;
+   begin
+      if Handle /= Invalid_TCP_Handle and then TCP_Connections (Handle).In_Use
+      then
+         Conn := TCP_Connections (Handle).Conn;
+         Take_Frames (TCP_Connections (Handle).Dev);
+         Synchronization.Seize (Conn.Mutex);
+         TCP_Check_Timer (Conn, TCP_Connections (Handle).Dev);
+         Synchronization.Release (Conn.Mutex);
+      end if;
+   exception
+      when Constraint_Error =>
+         null;
+   end TCP_Take_Frames;
 
    procedure TCP_Set_Recv_Timeout
       (Handle : TCP_Conn_Handle;
@@ -967,10 +1081,8 @@ package body Networking.Stack with SPARK_Mode => Off is
        Success     : out Boolean;
        Interrupted : out Boolean)
    is
-      Dev       : Devices.Device_Handle;
-      Recv_Buf  : Devices.Operation_Data (1 .. 1518);
-      Recv_Cnt  : Natural;
-      Recv_Stat : Devices.Dev_Status;
+      Dev   : Devices.Device_Handle;
+      Taken : Boolean;
    begin
       Data := [others => 0];
       Received := 0;
@@ -1007,16 +1119,10 @@ package body Networking.Stack with SPARK_Mode => Off is
          Synchronization.Release (UDP_Mutex);
 
          --  Try to receive and process a packet.
-         Devices.Read (Dev, 0, Recv_Buf, Recv_Cnt, Recv_Stat, Is_Blocking);
-         if Recv_Stat = Devices.Dev_Success and Recv_Cnt > 0 then
-            --  Dispatch to network stack (will buffer for matching socket).
-            Process_Received_Frame (Dev, Recv_Buf (1 .. Recv_Cnt));
-         end if;
+         Take_Frame (Dev, Taken);
 
          exit when not Is_Blocking;
-         if Recv_Stat = Devices.Dev_Interrupted or else
-            Scheduler.Is_Interrupted
-         then
+         if Scheduler.Is_Interrupted then
             Interrupted := True;
             return;
          end if;
@@ -1278,6 +1384,8 @@ package body Networking.Stack with SPARK_Mode => Off is
       Send_Ok   : Boolean;
       Copy_Len  : Natural;
       Data_Len  : Natural;
+      Skip      : Unsigned_32;
+      Acked     : Unsigned_32;
       Empty     : constant Devices.Operation_Data (1 .. 0) := [others => 0];
    begin
       Synchronization.Seize (TCP_Mutex);
@@ -1309,63 +1417,94 @@ package body Networking.Stack with SPARK_Mode => Off is
                      Send_TCP_Packet (Conn, Dev, Ack_Hdr, Empty, Send_Ok);
 
                      Conn.State := TCP.State_Established;
+                  elsif TCP_Hdr.Flag_RST and TCP_Hdr.Flag_ACK and
+                     TCP_Hdr.Ack_Number = Conn.Send_ISS + 1
+                  then
+                     Conn.State := TCP.State_Closed;
                   end if;
 
-               when TCP.State_Established =>
+               when TCP.State_Established | TCP.State_Close_Wait =>
                   Data_Len := Payload'Length;
 
-                  if TCP_Hdr.Flag_ACK then
-                     Conn.Send_Unack := TCP_Hdr.Ack_Number;
-                     Conn.Send_Window := TCP_Hdr.Window;
+                  if TCP_Hdr.Flag_RST and
+                     TCP_Hdr.Sequence_Number = Conn.Recv_Next
+                  then
+                     Conn.State := TCP.State_Closed;
+                     Synchronization.Release (Conn.Mutex);
+                     return;
                   end if;
 
-                  if Data_Len > 0 then
-                     declare
-                        Seq_Start : constant Unsigned_32 :=
-                           TCP_Hdr.Sequence_Number;
-                        Seq_End   : constant Unsigned_32 :=
-                           Seq_Start + Unsigned_32 (Data_Len);
-                        Skip      : Natural := 0;
-                        New_Len   : Natural;
-                     begin
-                        if Seq_End > Conn.Recv_Next and then
-                           Seq_Start <= Conn.Recv_Next
-                        then
-                           Skip := Natural (Conn.Recv_Next - Seq_Start);
-                           New_Len := Data_Len - Skip;
-                           Copy_Len := Natural'Min
-                              (New_Len,
-                               Conn.Recv_Buffer'Length - Conn.Recv_Len);
-                           if Copy_Len > 0 then
-                              Conn.Recv_Buffer (Conn.Recv_Len + 1 ..
-                                 Conn.Recv_Len + Copy_Len) :=
-                                 Payload (Payload'First + Skip ..
-                                    Payload'First + Skip + Copy_Len - 1);
-                              Conn.Recv_Len := Conn.Recv_Len + Copy_Len;
-                              Conn.Recv_Next := Conn.Recv_Next +
-                                 Unsigned_32 (Copy_Len);
-                           end if;
-
-                           Ack_Hdr := TCP.Generate_ACK
-                              (Conn.Local_Port, Conn.Remote_Port,
-                               Conn.Send_Next, Conn.Recv_Next,
-                               Conn.Recv_Window,
-                               Conn.Local_IP, Conn.Remote_IP);
-                           Send_TCP_Packet
-                              (Conn, Dev, Ack_Hdr, Empty, Send_Ok);
+                  --  Anything up to what is buffered is a valid
+                  --  acknowledgment, as data may be in the middle of being
+                  --  sent again.
+                  Acked := TCP_Hdr.Ack_Number - Conn.Send_Unack;
+                  if TCP_Hdr.Flag_ACK and Acked <= Unsigned_32 (Conn.Send_Len)
+                  then
+                     if Acked > 0 then
+                        if Acked > Conn.Send_Next - Conn.Send_Unack then
+                           Conn.Send_Next := TCP_Hdr.Ack_Number;
                         end if;
-                     end;
+                        Conn.Send_Unack := TCP_Hdr.Ack_Number;
+                        Conn.Send_Len   := Conn.Send_Len - Natural (Acked);
+                        Conn.Send_Buffer (1 .. Conn.Send_Len) :=
+                           Conn.Send_Buffer
+                              (Natural (Acked) + 1 ..
+                               Natural (Acked) + Conn.Send_Len);
+                        Conn.Rtx_Count := 0;
+                        Arch.Clocks.Get_Monotonic_Time (Conn.Rtx_Time);
+                     end if;
+                     Conn.Send_Window := TCP_Hdr.Window;
+                     TCP_Output (Conn, Dev);
                   end if;
 
-                  if TCP_Hdr.Flag_FIN then
+                  --  Sequence numbers wrap around, so what was already
+                  --  received of the segment is below its length only if it
+                  --  holds the next byte wanted.
+                  Skip := Conn.Recv_Next - TCP_Hdr.Sequence_Number;
+                  if Conn.State = TCP.State_Established and
+                     Skip < Unsigned_32 (Data_Len)
+                  then
+                     Copy_Len := Natural'Min
+                        (Data_Len - Natural (Skip),
+                         Conn.Recv_Buffer'Length - Conn.Recv_Len);
+                     Conn.Recv_Buffer
+                        (Conn.Recv_Len + 1 .. Conn.Recv_Len + Copy_Len) :=
+                        Payload (Payload'First + Natural (Skip) ..
+                           Payload'First + Natural (Skip) + Copy_Len - 1);
+                     Conn.Recv_Len := Conn.Recv_Len + Copy_Len;
+                     Conn.Recv_Next := Conn.Recv_Next + Unsigned_32 (Copy_Len);
+                  end if;
+
+                  --  The FIN only counts once all that came before it did.
+                  if TCP_Hdr.Flag_FIN and
+                     Conn.State = TCP.State_Established and
+                     TCP_Hdr.Sequence_Number + Unsigned_32 (Data_Len) =
+                        Conn.Recv_Next
+                  then
                      Conn.Recv_Next := Conn.Recv_Next + 1;
                      Conn.State := TCP.State_Close_Wait;
+                  end if;
+
+                  --  Segments that bring nothing new are acknowledged too:
+                  --  the peer did not see our acknowledgment, or has to be
+                  --  told what is missing.
+                  if Data_Len > 0 or TCP_Hdr.Flag_FIN or TCP_Hdr.Flag_SYN or
+                     TCP_Hdr.Flag_RST
+                  then
                      Ack_Hdr := TCP.Generate_ACK
                         (Conn.Local_Port, Conn.Remote_Port,
                          Conn.Send_Next, Conn.Recv_Next,
                          Conn.Recv_Window,
                          Conn.Local_IP, Conn.Remote_IP);
                      Send_TCP_Packet (Conn, Dev, Ack_Hdr, Empty, Send_Ok);
+                  end if;
+
+               when TCP.State_Fin_Wait_1 =>
+                  if TCP_Hdr.Flag_RST or
+                     (TCP_Hdr.Flag_ACK and
+                      TCP_Hdr.Ack_Number = Conn.Send_Next)
+                  then
+                     Conn.State := TCP.State_Closed;
                   end if;
 
                when others =>

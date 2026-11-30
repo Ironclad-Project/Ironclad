@@ -1332,6 +1332,9 @@ The requested resource is busy and cannot handle the request.
 @item ECHILD (1012)
 The passed value is not a child process.
 
+@item ECONNRESET (1015)
+The peer reset the connection, or stopped answering.
+
 @item EEXIST (1019)
 A resource that is trying to be created already exists.
 
@@ -1603,6 +1606,10 @@ file size limit.
 
 @item
 @code{EIO}: The requested operation failed at the device level.
+
+@item
+@code{ECONNRESET}: When reading, the connection of the IPv4 stream socket was
+reset by its peer, or given up as its peer stopped answering.
 @end itemize
 
 @node seek

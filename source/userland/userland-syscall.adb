@@ -10328,6 +10328,7 @@ package body Userland.Syscall is
          when Would_Block   => Errno := Error_Would_Block;
          when Is_Too_Big    => Errno := Error_Message_Too_Long;
          when Is_Interrupted => Errno := Error_Interrupted;
+         when Is_Reset       => Errno := Error_Connection_Reset;
       end case;
       Returned := Unsigned_64'Last;
    exception

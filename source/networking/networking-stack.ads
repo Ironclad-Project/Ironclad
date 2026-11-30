@@ -133,15 +133,17 @@ package Networking.Stack is
        Success         : out Boolean);
 
    --  Send data on a TCP connection.
-   --  @param Handle    Connection handle.
-   --  @param Data      Data to send.
-   --  @param Sent      Number of bytes sent.
-   --  @param Success   True if send succeeded.
+   --  @param Handle      Connection handle.
+   --  @param Data        Data to send.
+   --  @param Is_Blocking If True, wait until all of it is buffered.
+   --  @param Sent        Number of bytes buffered to be sent.
+   --  @param Success     True if send succeeded.
    procedure TCP_Send
-      (Handle  : TCP_Conn_Handle;
-       Data    : Devices.Operation_Data;
-       Sent    : out Natural;
-       Success : out Boolean);
+      (Handle      : TCP_Conn_Handle;
+       Data        : Devices.Operation_Data;
+       Is_Blocking : Boolean;
+       Sent        : out Natural;
+       Success     : out Boolean);
 
    --  Receive data from a TCP connection.
    --  @param Handle      Connection handle.
@@ -172,6 +174,11 @@ package Networking.Stack is
    --  @param Handle Connection handle.
    --  @return True if there is data in the receive buffer.
    function TCP_Has_Data (Handle : TCP_Conn_Handle) return Boolean;
+
+   --  Read what the device of a TCP connection holds, without waiting, and
+   --  send again what went unacknowledged for too long.
+   --  @param Handle Connection handle.
+   procedure TCP_Take_Frames (Handle : TCP_Conn_Handle);
 
    --  Set receive timeout for a TCP connection.
    --  @param Handle  Connection handle.
@@ -361,6 +368,23 @@ private
        Dest_Port   : Unsigned_16;
        Payload     : Devices.Operation_Data;
        Payload_Len : Natural);
+
+   --  How many times in a row data is sent again before giving up.
+   Max_Retransmits : constant := 8;
+
+   --  Send the data not sent yet, as far as the peer's window allows, with
+   --  the lock of the connection held.
+   --  @param Probe Send one segment, even if the window is closed.
+   procedure TCP_Output
+      (Conn  : TCP.TCP_Connection_Acc;
+       Dev   : Devices.Device_Handle;
+       Probe : Boolean := False);
+
+   --  Send the oldest data again if its time ran out, with the lock of the
+   --  connection held.
+   procedure TCP_Check_Timer
+      (Conn : TCP.TCP_Connection_Acc;
+       Dev  : Devices.Device_Handle);
 
    procedure Deliver_TCP_Packet
       (Dev      : Devices.Device_Handle;

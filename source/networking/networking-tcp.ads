@@ -109,9 +109,14 @@ package Networking.TCP is
       Recv_Buffer   : Devices.Operation_Data (1 .. Recv_Buffer_Size);
       Recv_Len      : Natural range 0 .. Recv_Buffer_Size;
 
-      --  Send buffer.
+      --  Send buffer, what was not acknowledged yet, from Send_Unack on.
       Send_Buffer   : Devices.Operation_Data (1 .. Send_Buffer_Size);
       Send_Len      : Natural range 0 .. Send_Buffer_Size;
+
+      --  When the send buffer last made progress, and how many times in a row
+      --  its start was sent again since.
+      Rtx_Time      : Time.Timestamp;
+      Rtx_Count     : Natural;
 
       --  Receive timeout (0 = infinite/blocking).
       Recv_Timeout : Time.Timestamp;

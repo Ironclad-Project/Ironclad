@@ -31,6 +31,15 @@ package body IPC.Socket is
    procedure Free is new Ada.Unchecked_Deallocation
       (Operation_Data, Operation_Data_Acc);
 
+   function Failed_Read
+      (Handle : Networking.Stack.TCP_Conn_Handle;
+       Cut    : Boolean) return Socket_Status
+   is (if Cut then Is_Interrupted
+       elsif Networking.Stack.TCP_Get_State (Handle) =
+         Networking.TCP.State_Closed
+       then Is_Reset
+       else Would_Block);
+
    function Create (Dom : Domain; Kind : DataType) return Socket_Acc is
    begin
       case Dom is
@@ -165,6 +174,7 @@ package body IPC.Socket is
             if Sock.Kind = Stream then
                if Sock.IPv4_TCP_Handle /= Networking.Stack.Invalid_TCP_Handle
                then
+                  Networking.Stack.TCP_Take_Frames (Sock.IPv4_TCP_Handle);
                   --  Connected TCP socket can write.
                   Can_Write := True;
                   --  Check if there's data to read in recv buffer.
@@ -252,7 +262,7 @@ package body IPC.Socket is
    begin
       case Sock.Dom is
          when IPv4 =>
-            Inner_IPv4_Write (Sock, Data, Ret_Count, Success);
+            Inner_IPv4_Write (Sock, Data, Is_Blocking, Ret_Count, Success);
          when UNIX =>
             Inner_UNIX_Write (Sock, Data, Is_Blocking, Ret_Count, Success);
       end case;
@@ -519,7 +529,7 @@ package body IPC.Socket is
                else
                   Data := [others => 0];
                   Ret_Count := 0;
-                  Success := (if Cut then Is_Interrupted else Would_Block);
+                  Success := Failed_Read (Sock.IPv4_TCP_Handle, Cut);
                end if;
             end;
          when Datagram =>
@@ -1058,7 +1068,7 @@ package body IPC.Socket is
             if TCP_Success then
                Success := Plain_Success;
             else
-               Success := (if Cut then Is_Interrupted else Would_Block);
+               Success := Failed_Read (Sock.IPv4_TCP_Handle, Cut);
             end if;
          when others =>
             Read
@@ -1073,10 +1083,11 @@ package body IPC.Socket is
    end Inner_IPv4_Read;
 
    procedure Inner_IPv4_Write
-      (Sock      : Socket_Acc;
-       Data      : Devices.Operation_Data;
-       Ret_Count : out Natural;
-       Success   : out Socket_Status)
+      (Sock        : Socket_Acc;
+       Data        : Devices.Operation_Data;
+       Is_Blocking : Boolean;
+       Ret_Count   : out Natural;
+       Success     : out Socket_Status)
    is
       TCP_Success : Boolean;
    begin
@@ -1088,10 +1099,11 @@ package body IPC.Socket is
                return;
             end if;
             Networking.Stack.TCP_Send
-               (Handle  => Sock.IPv4_TCP_Handle,
-                Data    => Data,
-                Sent    => Ret_Count,
-                Success => TCP_Success);
+               (Handle      => Sock.IPv4_TCP_Handle,
+                Data        => Data,
+                Is_Blocking => Is_Blocking,
+                Sent        => Ret_Count,
+                Success     => TCP_Success);
             if TCP_Success then
                Success := Plain_Success;
             else

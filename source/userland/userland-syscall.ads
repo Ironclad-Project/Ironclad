@@ -45,6 +45,7 @@ package Userland.Syscall is
        Error_Bad_File,        --  EBADF
        Error_Busy,            --  EBUSY
        Error_Child,           --  ECHILD
+       Error_Connection_Reset, --  ECONNRESET
        Error_Exists,          --  EEXIST
        Error_Would_Fault,     --  EFAULT
        Error_File_Too_Big,    --  EFBIG
@@ -87,6 +88,7 @@ package Userland.Syscall is
        Error_Bad_File        => 1008,
        Error_Busy            => 1010,
        Error_Child           => 1012,
+       Error_Connection_Reset => 1015,
        Error_Exists          => 1019,
        Error_Would_Fault     => 1020,
        Error_File_Too_Big    => 1021,
