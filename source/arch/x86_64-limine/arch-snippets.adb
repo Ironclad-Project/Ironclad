@@ -81,7 +81,7 @@ package body Arch.Snippets with SPARK_Mode => Off is
 
    procedure Full_Memory_Load_Store_Barrier is
    begin
-      Asm ("mfence", Volatile => True);
+      Asm ("mfence", Clobber => "memory", Volatile => True);
    end Full_Memory_Load_Store_Barrier;
    ----------------------------------------------------------------------------
    procedure Port_Out (Port : Unsigned_16; Value : Unsigned_8) is
