@@ -117,6 +117,10 @@ package Devices.PCI.Virtio with SPARK_Mode => Off is
       (Dev : Pci_Common_Config_Acc;
        Feature : Unsigned_32);
 
+   procedure Confirm_Features
+      (Dev   : Pci_Common_Config_Acc;
+       Taken : out Boolean);
+
    --  Reset the device and wait for it to say it is done, which is when its
    --  queues are out of its hands: "A device MUST NOT send notifications or
    --  interact with the queues after indicating completion of the reset by

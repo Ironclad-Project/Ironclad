@@ -133,7 +133,12 @@ package body Devices.PCI.VirtioBlk with SPARK_Mode => Off is
          end if;
 
          Devices.PCI.Virtio.Ack_Device_Feature (Common_Config, 32);
-         Common_Config.Device_Status := 11;
+         Devices.PCI.Virtio.Confirm_Features (Common_Config, End_Features);
+         if End_Features = False then
+            Success := False;
+            Messages.Put_Line ("virtio-blk did not take its features");
+            return;
+         end if;
 
          declare
             Base_Name : constant String := "virtio-blk";
@@ -353,6 +358,13 @@ package body Devices.PCI.VirtioBlk with SPARK_Mode => Off is
    is
       pragma Unreferenced (Is_Blocking);
    begin
+      if Blk_Data_Acc (C3.To_Pointer (Key)).Queue.Queue_Size < 3 then
+         Data      := [others => 0];
+         Ret_Count := 0;
+         Success   := Dev_Out_Of_Range;
+         return;
+      end if;
+
       Caching.Read
          (Registry  => Blk_Data_Acc (C3.To_Pointer (Key)).Cache_Reg,
           Offset    => Offset,
@@ -376,6 +388,12 @@ package body Devices.PCI.VirtioBlk with SPARK_Mode => Off is
    is
       pragma Unreferenced (Is_Blocking);
    begin
+      if Blk_Data_Acc (C3.To_Pointer (Key)).Queue.Queue_Size < 3 then
+         Ret_Count := 0;
+         Success   := Dev_Out_Of_Range;
+         return;
+      end if;
+
       Caching.Write
          (Registry  => Blk_Data_Acc (C3.To_Pointer (Key)).Cache_Reg,
           Offset    => Offset,

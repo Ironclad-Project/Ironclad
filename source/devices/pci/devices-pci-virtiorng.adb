@@ -118,7 +118,12 @@ package body Devices.PCI.VirtioRNG with SPARK_Mode => Off is
          end if;
 
          Devices.PCI.Virtio.Ack_Device_Feature (Common_Config, 32);
-         Common_Config.Device_Status := 11;
+         Devices.PCI.Virtio.Confirm_Features (Common_Config, End_Features);
+         if End_Features = False then
+            Success := False;
+            Messages.Put_Line ("virtio-rng did not take its features");
+            return;
+         end if;
 
          declare
             Base_Name : constant String := "virtio-rng";
@@ -189,8 +194,10 @@ package body Devices.PCI.VirtioRNG with SPARK_Mode => Off is
       Used_Index : Natural;
 
       Written : Unsigned_32 := 0;
+      Held : Boolean := False;
    begin
       Synchronization.Seize (Device.Mutex);
+      Held := True;
 
       Slot := Avail.Index;
       Slot_Idx := Natural (Slot mod Device.Queue.Queue_Size);
@@ -227,15 +234,20 @@ package body Devices.PCI.VirtioRNG with SPARK_Mode => Off is
       Device.Queue.Used_Head := Device.Queue.Used_Head + 1;
 
       --  Unlock for other commands.
+      Held := False;
       Synchronization.Release (Device.Mutex);
 
       return Natural (Written);
 
    <<Failure_Cleanup>>
+      Held := False;
       Synchronization.Release (Device.Mutex);
       return 0;
    exception
       when Constraint_Error =>
+         if Held then
+            Synchronization.Release (Device.Mutex);
+         end if;
          return 0;
    end Issue_Command;
 
@@ -272,6 +284,7 @@ package body Devices.PCI.VirtioRNG with SPARK_Mode => Off is
       Success := Dev_Success;
    exception
       when Constraint_Error =>
+         Free (Buffer);
          Success := Dev_IO_Failure;
    end Read;
 

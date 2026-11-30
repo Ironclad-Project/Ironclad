@@ -92,14 +92,29 @@ package body Devices.PCI.Virtio with SPARK_Mode => Off is
    is
       Old_Value : Unsigned_32;
    begin
-      Dev.Device_Feature_Select := Shift_Right (Feature, 5);
-      Old_Value := Dev.Device_Feature;
-      Dev.Device_Feature :=
+      Dev.Driver_Feature_Select := Shift_Right (Feature, 5);
+      Old_Value := Dev.Driver_Feature;
+      Dev.Driver_Feature :=
          Old_Value or Shift_Left (1, Integer (Feature and 16#1F#));
    exception
       when Constraint_Error =>
          null;
    end Ack_Device_Feature;
+
+   procedure Confirm_Features
+      (Dev   : Pci_Common_Config_Acc;
+       Taken : out Boolean)
+   is
+   begin
+      Dev.Device_Status := Dev.Device_Status or 8;
+      Taken := (Dev.Device_Status and 8) /= 0;
+      if not Taken then
+         Dev.Device_Status := Dev.Device_Status or 128;
+      end if;
+   exception
+      when Constraint_Error =>
+         Taken := False;
+   end Confirm_Features;
 
    procedure Reset_Device (Dev : Pci_Common_Config_Acc; Done : out Boolean) is
       use type Time.Timestamp;
@@ -178,7 +193,7 @@ package body Devices.PCI.Virtio with SPARK_Mode => Off is
             Avail_Entries_Array (I) := 16#FFFF#;
          end loop;
 
-         Used := (Flags => 1, HeadIndex => 0);
+         Used := (Flags => 0, HeadIndex => 0);
          for I in Used_Entries_Array'Range loop
             Used_Entries_Array (I).Id := 16#FFFF#;
          end loop;
