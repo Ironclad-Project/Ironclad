@@ -344,8 +344,6 @@ package body Networking.Stack with SPARK_Mode => Off is
       ISN      : Unsigned_32;
       Syn_Hdr  : TCP.TCP_Header;
       Send_Ok  : Boolean;
-      Empty_Payload : constant Devices.Operation_Data (1 .. 0) :=
-         [others => 0];
       Act_Local_Port : Unsigned_16 := Local_Port;
 
       use type Time.Timestamp;
@@ -411,7 +409,7 @@ package body Networking.Stack with SPARK_Mode => Off is
       --  Send SYN.
       Syn_Hdr := TCP.Generate_SYN (Act_Local_Port, Remote_Port, ISN,
                                    Local_IP, Remote_IP);
-      Send_TCP_Packet (Conn, Dev, Syn_Hdr, Empty_Payload, Send_Ok);
+      Send_TCP_Packet (Conn, Dev, Syn_Hdr, TCP.MSS_Option, Send_Ok);
       if not Send_Ok then
          TCP_Close (Slot);
          return;
@@ -433,7 +431,7 @@ package body Networking.Stack with SPARK_Mode => Off is
             Conn.State = TCP.State_Closed or else Scheduler.Is_Doomed;
          if Now_Time - Syn_Time >= (Seconds => 1, Nanoseconds => 0) then
             Syn_Time := Now_Time;
-            Send_TCP_Packet (Conn, Dev, Syn_Hdr, Empty_Payload, Send_Ok);
+            Send_TCP_Packet (Conn, Dev, Syn_Hdr, TCP.MSS_Option, Send_Ok);
          end if;
          Scheduler.Yield_If_Able;
       end loop;
@@ -517,6 +515,17 @@ package body Networking.Stack with SPARK_Mode => Off is
       Remote_Port := 0;
       Success := False;
    end TCP_Accept;
+
+   --  The window to offer, which is what the receive buffer has room for.
+   function TCP_Room (Conn : TCP.TCP_Connection_Acc) return Unsigned_16 is
+   begin
+      return Unsigned_16 (Natural'Min
+         (Natural (TCP.Default_Window_Size),
+          Conn.Recv_Buffer'Length - Conn.Recv_Len));
+   exception
+      when Constraint_Error =>
+         return 0;
+   end TCP_Room;
 
    procedure TCP_Output
       (Conn  : TCP.TCP_Connection_Acc;
@@ -662,6 +671,8 @@ package body Networking.Stack with SPARK_Mode => Off is
       Current_Time  : Time.Timestamp;
       Elapsed       : Time.Timestamp;
       Timed_Out     : Boolean := False;
+      Ack_Hdr       : TCP.TCP_Header;
+      Send_Ok       : Boolean;
    begin
       Data := [others => 0];
       Received := 0;
@@ -703,6 +714,21 @@ package body Networking.Stack with SPARK_Mode => Off is
                Conn.Recv_Buffer (I) := Conn.Recv_Buffer (I + Received);
             end loop;
             Conn.Recv_Len := Conn.Recv_Len - Received;
+
+            --  Tell the peer once a segment more than it knows of fits.
+            if Conn.State = TCP.State_Established and then
+               Natural (TCP_Room (Conn)) >=
+                  Natural (Conn.Recv_Window) + TCP.Max_Segment_Size
+            then
+               Conn.Recv_Window := TCP_Room (Conn);
+               Ack_Hdr := TCP.Generate_ACK
+                  (Conn.Local_Port, Conn.Remote_Port, Conn.Send_Next,
+                   Conn.Recv_Next, Conn.Recv_Window, Conn.Local_IP,
+                   Conn.Remote_IP);
+               Send_TCP_Packet
+                  (Conn, Dev, Ack_Hdr, Devices.Operation_Data'(1 .. 0 => 0),
+                   Send_Ok);
+            end if;
             Synchronization.Release (Conn.Mutex);
             Success := True;
             return;
@@ -1473,6 +1499,7 @@ package body Networking.Stack with SPARK_Mode => Off is
                            Payload'First + Natural (Skip) + Copy_Len - 1);
                      Conn.Recv_Len := Conn.Recv_Len + Copy_Len;
                      Conn.Recv_Next := Conn.Recv_Next + Unsigned_32 (Copy_Len);
+                     Conn.Recv_Window := TCP_Room (Conn);
                   end if;
 
                   --  The FIN only counts once all that came before it did.

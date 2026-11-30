@@ -142,14 +142,15 @@ package body Networking.TCP is
        Src_IP    : IPv4_Address;
        Dest_IP   : IPv4_Address) return TCP_Header
    is
-      Hdr     : TCP_Header;
-      Payload : constant Devices.Operation_Data (1 .. 0) := [others => 0];
+      Hdr : TCP_Header;
    begin
       Hdr := Generate_Header_Base
          (Src_Port, Dest_Port, Seq_Num, 0, Default_Window_Size,
           Flags_ACK => False, Flags_SYN => True, Flags_FIN => False,
           Flags_RST => False, Flags_PSH => False);
-      Hdr.Checksum := Calculate_Checksum (Hdr, Src_IP, Dest_IP, Payload);
+      --  The MSS option follows the header.
+      Hdr.Data_Offset := 6;
+      Hdr.Checksum := Calculate_Checksum (Hdr, Src_IP, Dest_IP, MSS_Option);
       return Hdr;
    end Generate_SYN;
 

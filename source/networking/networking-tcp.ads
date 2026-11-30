@@ -80,7 +80,7 @@ package Networking.TCP is
 
    --  TCP Connection Control Block.
    --  Represents a single TCP connection with all state.
-   Default_Window_Size : constant Unsigned_16 := 16#4000#;  --  16KB.
+   Default_Window_Size : constant Unsigned_16 := 16#8000#;  --  32KB.
    Max_Segment_Size    : constant Natural := 1460;  --  MTU - IP - TCP headers.
    Recv_Buffer_Size    : constant Natural := 16#8000#;  --  32KB.
    Send_Buffer_Size    : constant Natural := 16#8000#;  --  32KB.
@@ -266,4 +266,8 @@ package Networking.TCP is
    --  Generate a pseudo-random initial sequence number.
    --  @return A sequence number based on current time/counter.
    procedure Generate_ISN (ISN : out Unsigned_32);
+
+   --  The option of a SYN that tells the peer Max_Segment_Size.
+   MSS_Option : constant Devices.Operation_Data (1 .. 4) :=
+      [2, 4, 16#05#, 16#B4#];
 end Networking.TCP;

@@ -33,7 +33,7 @@ private
    type Device_Model is (E1000, E1000E);
 
    --  Descriptor Ring Sizes
-   RX_RING_SIZE : constant := 16;
+   RX_RING_SIZE : constant := 64;
    TX_RING_SIZE : constant := 16;
 
    --  Descriptor Index Types
