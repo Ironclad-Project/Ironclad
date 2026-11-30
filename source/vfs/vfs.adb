@@ -1086,7 +1086,7 @@ package body VFS is
          when FS_FAT | FS_DEV =>
             Path      := [others => ' '];
             Ret_Count := 0;
-            Success   := FS_Not_Supported;
+            Success   := FS_Invalid_Value;
       end case;
    end Read_Symbolic_Link;
 
