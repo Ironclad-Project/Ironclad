@@ -240,6 +240,8 @@ package body Userland.Syscall is
       Success     : VFS.FS_Status;
       CWD_FS      : VFS.FS_Handle;
       CWD_Ino     : VFS.File_Inode_Number;
+      Root_FS     : VFS.FS_Handle;
+      Root_Ino    : VFS.File_Inode_Number;
       Opened_Ino  : VFS.File_Inode_Number;
       Opened_Stat : VFS.File_Stat;
       New_Descr   : File_Description_Acc;
@@ -276,6 +278,7 @@ package body Userland.Syscall is
 
          Userland.Process.Get_Effective_UID (Curr_Proc, User);
 
+         Process.Get_Root (Curr_Proc, Root_FS, Root_Ino);
          Resolve_AT_Directive (Curr_Proc, Dir_FD, Rela_FS, CWD_Ino);
          if Rela_FS = VFS.Error_Handle then
             Returned := Unsigned_64'Last;
@@ -283,8 +286,9 @@ package body Userland.Syscall is
             return;
          end if;
 
-         VFS.Open (Rela_FS, CWD_Ino, Path, CWD_FS, Opened_Ino, Success,
-                   User, Do_Read, Do_Write, not Dont_Follow);
+         VFS.Open (Root_FS, Root_Ino, Rela_FS, CWD_Ino, Path, CWD_FS,
+                   Opened_Ino, Success, User, Do_Read, Do_Write,
+                   not Dont_Follow);
          if Success /= VFS.FS_Success then
             Translate_Status (Success, 0, Returned, Errno);
             return;
@@ -964,6 +968,8 @@ package body Userland.Syscall is
       Path_Ino   : File_Inode_Number;
       Rela_FS    : FS_Handle;
       Rela_Ino   : File_Inode_Number;
+      Root_FS    : FS_Handle;
+      Root_Ino   : File_Inode_Number;
       Success2   : FS_Status;
       File_St    : File_Stat;
       File_Perms : MAC.Permissions;
@@ -997,6 +1003,7 @@ package body Userland.Syscall is
 
       Get_Common_Map (Proc, Orig);
       Userland.Process.Get_Effective_UID (Proc, User);
+      Userland.Process.Get_Root (Proc, Root_FS, Root_Ino);
       Userland.Process.Get_CWD (Proc, Rela_FS, Rela_Ino);
 
       declare
@@ -1024,7 +1031,9 @@ package body Userland.Syscall is
          end if;
 
          Open
-            (Key        => Rela_FS,
+            (Root_Key   => Root_FS,
+             Root_Ino   => Root_Ino,
+             Key        => Rela_FS,
              Relative   => Rela_Ino,
              Path       => Path,
              Final_Key  => Path_FS,
@@ -1639,6 +1648,8 @@ package body Userland.Syscall is
       ID         : Natural;
       Rel_FS, FS : VFS.FS_Handle;
       D_Ino, Ino : VFS.File_Inode_Number;
+      Root_FS    : VFS.FS_Handle;
+      Root_Ino   : VFS.File_Inode_Number;
       Success    : VFS.FS_Status;
       Success2   : Boolean;
       Stat_Buf   : Stat;
@@ -1716,6 +1727,7 @@ package body Userland.Syscall is
                goto Would_Fault_Error;
             end if;
 
+            Process.Get_Root (Proc, Root_FS, Root_Ino);
             Resolve_AT_Directive (Proc, Dir_FD, Rel_FS, D_Ino);
             if Rel_FS = VFS.Error_Handle then
                Errno    := Error_Bad_File;
@@ -1724,7 +1736,9 @@ package body Userland.Syscall is
             end if;
 
             VFS.Open
-               (Key        => Rel_FS,
+               (Root_Key   => Root_FS,
+                Root_Ino   => Root_Ino,
+                Key        => Rel_FS,
                 Relative   => D_Ino,
                 Path       => Path,
                 Final_Key  => FS,
@@ -1807,70 +1821,82 @@ package body Userland.Syscall is
          Returned := Unsigned_64'Last;
    end FStat;
 
-   procedure Pivot_Root
-      (New_Addr : Unsigned_64;
-       New_Len  : Unsigned_64;
-       Old_Addr : Unsigned_64;
-       Old_Len  : Unsigned_64;
-       Returned : out Unsigned_64;
-       Errno    : out Errno_Value)
+   procedure Chroot
+      (Path_Addr : Unsigned_64;
+       Path_Len  : Unsigned_64;
+       Returned  : out Unsigned_64;
+       Errno     : out Errno_Value)
    is
-      New_IAddr : constant Integer_Address := Integer_Address (New_Addr);
-      New_SAddr : constant  System.Address := To_Address (New_IAddr);
-      Old_IAddr : constant Integer_Address := Integer_Address (Old_Addr);
-      Old_SAddr : constant  System.Address := To_Address (Old_IAddr);
-      Curr_Proc : constant             PID := Arch.Local.Get_Current_Process;
-      Success1  : Boolean;
-      Success2  : Boolean;
-      Map       : Page_Table_Acc;
+      Proc        : constant             PID := Arch.Local.Get_Current_Process;
+      Path_IAddr  : constant Integer_Address := Integer_Address (Path_Addr);
+      Path_SAddr  : constant  System.Address := To_Address (Path_IAddr);
+      Success     : Boolean;
+      Succ        : VFS.FS_Status;
+      Rel_FS, FS  : VFS.FS_Handle;
+      D_Ino, Ino  : VFS.File_Inode_Number;
+      Root_FS     : VFS.FS_Handle;
+      Root_Ino    : VFS.File_Inode_Number;
+      User        : Unsigned_32;
+      Map         : Page_Table_Acc;
    begin
-      if not Get_Capabilities (Curr_Proc).Can_Manage_Mounts then
-         Errno := Error_Bad_Access;
-         Execute_MAC_Failure ("pivot_root", Curr_Proc);
+      if Path_Len > Path_Max_Len then
+         Errno := Error_String_Too_Long;
          Returned := Unsigned_64'Last;
-         return;
-      elsif New_Len > Path_Max_Len or Old_Len > Path_Max_Len then
-         Returned := Unsigned_64'Last;
-         Errno    := Error_String_Too_Long;
          return;
       end if;
 
       declare
-         subtype New_String is String (1 .. Natural (New_Len));
-         subtype Old_String is String (1 .. Natural (Old_Len));
-         package Trans_1 is new Memory.Userland_Transfer (New_String);
-         package Trans_2 is new Memory.Userland_Transfer (Old_String);
-
-         New_Path : New_String;
-         Old_Path : Old_String;
+         subtype Path_String is String (1 .. Natural (Path_Len));
+         package Trans is new Memory.Userland_Transfer (Path_String);
+         Path : Path_String;
       begin
-         Get_Common_Map (Curr_Proc, Map);
-         Trans_1.Take_From_Userland (Map, New_Path, New_SAddr, Success1);
-         Trans_2.Take_From_Userland (Map, Old_Path, Old_SAddr, Success2);
-         if not Success1 or not Success2 then
+         Get_Common_Map (Proc, Map);
+         Process.Get_Effective_UID (Proc, User);
+         Trans.Take_From_Userland (Map, Path, Path_SAddr, Success);
+         if not Success then
             Returned := Unsigned_64'Last;
             Errno    := Error_Would_Fault;
             return;
          end if;
 
-         VFS.Pivot_Root
-            (New_Mount => New_Path,
-             Old_Mount => Old_Path,
-             Success   => Success1);
-         if Success1 then
-            Errno    := Error_No_Error;
-            Returned := 0;
-         else
-            Errno    := Error_Invalid_Value;
+         Process.Get_Root (Proc, Root_FS, Root_Ino);
+         Resolve_AT_Directive (Proc, Unsigned_64 (Unsigned_32'Mod (AT_FDCWD)),
+                               Rel_FS, D_Ino);
+         if Rel_FS = VFS.Error_Handle then
+            Errno    := Error_Bad_File;
             Returned := Unsigned_64'Last;
+            return;
+         end if;
+
+         VFS.Open
+            (Root_Key   => Root_FS,
+             Root_Ino   => Root_Ino,
+             Key        => Rel_FS,
+             Relative   => D_Ino,
+             Path       => Path,
+             Final_Key  => FS,
+             Ino        => Ino,
+             Success    => Succ,
+             User       => User,
+             Want_Read  => False,
+             Want_Write => False,
+             Do_Follow  => True);
+         if Succ /= VFS.FS_Success then
+            Errno    := Error_No_Entity;
+            Returned := Unsigned_64'Last;
+            return;
          end if;
       end;
+
+      Process.Set_Root (Proc, FS, Ino);
+      Returned := 0;
+      Errno    := Error_No_Error;
    exception
       when Constraint_Error =>
-         Messages.Put_Line ("Exception while executing Pivot_Root");
+         Messages.Put_Line ("Exception while executing Chroot");
          Errno    := Error_Would_Block;
          Returned := Unsigned_64'Last;
-   end Pivot_Root;
+   end Chroot;
 
    procedure Chdir
       (FD       : Unsigned_64;
@@ -2209,6 +2235,8 @@ package body Userland.Syscall is
       Do_Keep   : constant Boolean := (Flags and RENAME_NOREPLACE) /= 0;
       Src_FS, Tgt_FS   : VFS.FS_Handle;
       Src_Ino, Tgt_Ino : VFS.File_Inode_Number;
+      Root_FS  : VFS.FS_Handle;
+      Root_Ino : VFS.File_Inode_Number;
       Success          : VFS.FS_Status;
       User             : Unsigned_32;
       Map              : Page_Table_Acc;
@@ -2242,6 +2270,7 @@ package body Userland.Syscall is
             return;
          end if;
 
+         Userland.Process.Get_Root (Proc, Root_FS, Root_Ino);
          Userland.Process.Get_Effective_UID (Proc, User);
          Resolve_AT_Directive (Proc, Source_FD, Src_FS, Src_Ino);
          Resolve_AT_Directive (Proc, Target_FD, Tgt_FS, Tgt_Ino);
@@ -2254,7 +2283,8 @@ package body Userland.Syscall is
             return;
          end if;
 
-         Rename (Src_FS, Src_Ino, Src, Tgt_Ino, Tgt, Do_Keep, User, Success);
+         Rename (Root_FS, Root_Ino, Src_FS, Src_Ino, Src, Tgt_Ino, Tgt,
+                 Do_Keep, User, Success);
          Translate_Status (Success, 0, Returned, Errno);
       end;
    exception
@@ -2451,6 +2481,8 @@ package body Userland.Syscall is
       File_Desc  : File_Description_Acc;
       Rel_FS, FS : VFS.FS_Handle := VFS.Error_Handle;
       D_Ino, Ino : VFS.File_Inode_Number := 0;
+      Root_FS    : VFS.FS_Handle := VFS.Error_Handle;
+      Root_Ino   : VFS.File_Inode_Number := 0;
       Success    : VFS.FS_Status;
       Success2   : Boolean;
       Info       : Mount_Info;
@@ -2500,6 +2532,7 @@ package body Userland.Syscall is
                goto Would_Fault_Error;
             end if;
 
+            Userland.Process.Get_Root (Proc, Root_FS, Root_Ino);
             Resolve_AT_Directive (Proc, Dir_FD, Rel_FS, D_Ino);
             if Rel_FS = VFS.Error_Handle then
                Returned := Unsigned_64'Last;
@@ -2508,7 +2541,9 @@ package body Userland.Syscall is
             end if;
 
             VFS.Open
-               (Key        => Rel_FS,
+               (Root_Key   => Root_FS,
+                Root_Ino   => Root_Ino,
+                Key        => Rel_FS,
                 Relative   => D_Ino,
                 Path       => Path,
                 Final_Key  => FS,
@@ -3736,6 +3771,8 @@ package body Userland.Syscall is
       Buffer_Add   : constant  System.Address := To_Address (Buffer_IAddr);
       R_FS, CWD_FS : VFS.FS_Handle;
       CWD_Ino      : VFS.File_Inode_Number;
+      Root_FS      : VFS.FS_Handle;
+      Root_Ino     : VFS.File_Inode_Number;
       Opened_Ino   : File_Inode_Number;
       Ret_Count    : Natural;
       User         : Unsigned_32;
@@ -3768,6 +3805,7 @@ package body Userland.Syscall is
             return;
          end if;
 
+         Process.Get_Root (Proc, Root_FS, Root_Ino);
          Process.Get_Effective_UID (Proc, User);
          Resolve_AT_Directive (Proc, Dir_FD, R_FS, CWD_Ino);
          if R_FS = VFS.Error_Handle then
@@ -3776,8 +3814,8 @@ package body Userland.Syscall is
             return;
          end if;
 
-         VFS.Open (R_FS, CWD_Ino, Path, CWD_FS, Opened_Ino, Status, User, True,
-            False, False);
+         VFS.Open (Root_FS, Root_Ino, R_FS, CWD_Ino, Path, CWD_FS, Opened_Ino,
+                   Status, User, True, False, False);
          if Status /= VFS.FS_Success then
             Errno := Error_No_Entity;
             Returned := Unsigned_64'Last;
@@ -3945,6 +3983,8 @@ package body Userland.Syscall is
       Path_SAddr : constant  System.Address := To_Address (Path_IAddr);
       CWD_FS     : VFS.FS_Handle;
       CWD_Ino    : VFS.File_Inode_Number;
+      Root_FS    : VFS.FS_Handle;
+      Root_Ino   : VFS.File_Inode_Number;
       Discard_FS : VFS.FS_Handle;
       Discard    : VFS.File_Inode_Number;
       Node_Type  : File_Type;
@@ -3996,11 +4036,14 @@ package body Userland.Syscall is
                return;
          end case;
 
+         Process.Get_Root (Proc, Root_FS, Root_Ino);
          Process.Get_Effective_UID (Proc, User);
          Userland.Process.Get_Umask (Proc, Umask);
 
          Create_Node
-            (Key      => CWD_FS,
+            (Root_Key => Root_FS,
+             Root_Ino => Root_Ino,
+             Key      => CWD_FS,
              Relative => CWD_Ino,
              Path     => Path,
              Kind     => Node_Type,
@@ -4030,6 +4073,8 @@ package body Userland.Syscall is
       Curr_Proc  : constant             PID := Arch.Local.Get_Current_Process;
       Path_IAddr : constant Integer_Address := Integer_Address (Path_Addr);
       Path_SAddr : constant  System.Address := To_Address (Path_IAddr);
+      Root_FS    : VFS.FS_Handle;
+      Root_Ino   : VFS.File_Inode_Number;
       CWD_FS     : VFS.FS_Handle;
       CWD_Ino    : VFS.File_Inode_Number;
       Success    : VFS.FS_Status;
@@ -4060,6 +4105,7 @@ package body Userland.Syscall is
             return;
          end if;
 
+         Process.Get_Root (Curr_Proc, Root_FS, Root_Ino);
          Process.Get_Effective_UID (Curr_Proc, User);
          Resolve_AT_Directive (Curr_Proc, Dir_FD, CWD_FS, CWD_Ino);
          if CWD_FS = VFS.Error_Handle then
@@ -4068,7 +4114,8 @@ package body Userland.Syscall is
             return;
          end if;
 
-         VFS.Unlink (CWD_FS, CWD_Ino, Path, User, Do_Dirs, Success);
+         VFS.Unlink (Root_FS, Root_Ino, CWD_FS, CWD_Ino, Path, User, Do_Dirs,
+                     Success);
          Translate_Status (Success, 0, Returned, Errno);
       end;
    exception
@@ -4222,6 +4269,8 @@ package body Userland.Syscall is
       Targ_SAddr : constant  System.Address := To_Address (Targ_IAddr);
       CWD_FS     : VFS.FS_Handle;
       CWD_Ino    : VFS.File_Inode_Number;
+      Root_FS    : VFS.FS_Handle;
+      Root_Ino   : VFS.File_Inode_Number;
       Success    : VFS.FS_Status;
       Succ1, Succ2 : Boolean;
       User       : Unsigned_32;
@@ -4255,6 +4304,7 @@ package body Userland.Syscall is
          end if;
 
          Process.Get_Effective_UID (Proc, User);
+         Process.Get_Root (Proc, Root_FS, Root_Ino);
          Resolve_AT_Directive (Proc, Dir_FD, CWD_FS, CWD_Ino);
          if CWD_FS = VFS.Error_Handle then
             Returned := Unsigned_64'Last;
@@ -4263,7 +4313,9 @@ package body Userland.Syscall is
          end if;
 
          VFS.Create_Symbolic_Link
-            (Key => CWD_FS,
+            (Root_Key => Root_FS,
+             Root_Ino => Root_Ino,
+             Key      => CWD_FS,
              Relative => CWD_Ino,
              Path     => Path,
              Target   => Targ,
@@ -4477,6 +4529,8 @@ package body Userland.Syscall is
       Dst_SAddr : constant  System.Address := To_Address (Dst_IAddr);
       Src_FS, Dst_FS   : VFS.FS_Handle;
       Src_Ino, Dst_Ino : VFS.File_Inode_Number;
+      Root_Ino         : VFS.File_Inode_Number;
+      Root_FS          : VFS.FS_Handle;
       Success          : VFS.FS_Status;
       User             : Unsigned_32;
       Map              : Page_Table_Acc;
@@ -4509,6 +4563,7 @@ package body Userland.Syscall is
             return;
          end if;
 
+         Process.Get_Root (Proc, Root_FS, Root_Ino);
          Process.Get_Effective_UID (Proc, User);
          Resolve_AT_Directive (Proc, Source_Dir, Src_FS, Src_Ino);
          Resolve_AT_Directive (Proc, Desto_Dir,  Dst_FS, Dst_Ino);
@@ -4521,7 +4576,8 @@ package body Userland.Syscall is
             return;
          end if;
 
-         Create_Hard_Link (Src_FS, Src_Ino, Src, Dst_Ino, Dst, User, Success);
+         Create_Hard_Link (Root_FS, Root_Ino, Src_FS, Src_Ino, Src, Dst_Ino,
+                           Dst, User, Success);
          Translate_Status (Success, 0, Returned, Errno);
       end;
    exception
@@ -4572,7 +4628,6 @@ package body Userland.Syscall is
             return;
       end case;
 
-   --  @param Group   GID to check against, 0 for root/bypass checks.
       Errno := Error_No_Error;
       Returned := 0;
       return;
@@ -4905,6 +4960,8 @@ package body Userland.Syscall is
       Path_SAddr : constant  System.Address := To_Address (Path_IAddr);
       Rel_FS, FS : VFS.FS_Handle;
       D_Ino, Ino : VFS.File_Inode_Number;
+      Root_FS    : VFS.FS_Handle;
+      Root_Ino   : VFS.File_Inode_Number;
       Succ       : VFS.FS_Status;
       User       : Unsigned_32;
       Map        : Page_Table_Acc;
@@ -4936,10 +4993,13 @@ package body Userland.Syscall is
             return;
          end if;
 
+         Process.Get_Root (Proc, Root_FS, Root_Ino);
          Process.Get_Effective_UID (Proc, User);
 
          VFS.Open
-            (Key        => Rel_FS,
+            (Root_Key   => Root_FS,
+             Root_Ino   => Root_Ino,
+             Key        => Rel_FS,
              Relative   => D_Ino,
              Path       => Path,
              Final_Key  => FS,
@@ -5281,6 +5341,8 @@ package body Userland.Syscall is
       Path_SAddr  : constant  System.Address := To_Address (Path_IAddr);
       Rel_FS, FS  : VFS.FS_Handle;
       D_Ino, Ino  : VFS.File_Inode_Number;
+      Root_FS     : VFS.FS_Handle;
+      Root_Ino    : VFS.File_Inode_Number;
       Succ        : VFS.FS_Status;
       User        : Unsigned_32;
       File_Desc   : File_Description_Acc;
@@ -5332,6 +5394,7 @@ package body Userland.Syscall is
                return;
             end if;
 
+            Process.Get_Root (Proc, Root_FS, Root_Ino);
             Resolve_AT_Directive (Proc, Dir_FD, Rel_FS, D_Ino);
             if Rel_FS = VFS.Error_Handle then
                Errno    := Error_Bad_File;
@@ -5340,7 +5403,9 @@ package body Userland.Syscall is
             end if;
 
             VFS.Open
-               (Key        => Rel_FS,
+               (Root_Key   => Root_FS,
+                Root_Ino   => Root_Ino,
+                Key        => Rel_FS,
                 Relative   => D_Ino,
                 Path       => Path,
                 Final_Key  => FS,
@@ -5472,6 +5537,8 @@ package body Userland.Syscall is
       Path_SAddr  : constant  System.Address := To_Address (Path_IAddr);
       Rel_FS, FS  : VFS.FS_Handle;
       D_Ino, Ino  : VFS.File_Inode_Number;
+      Root_FS     : VFS.FS_Handle;
+      Root_Ino    : VFS.File_Inode_Number;
       Succ        : VFS.FS_Status;
       Usr         : Unsigned_32;
       File_Desc   : File_Description_Acc;
@@ -5532,6 +5599,7 @@ package body Userland.Syscall is
                return;
             end if;
 
+            Process.Get_Root (Proc, Root_FS, Root_Ino);
             Resolve_AT_Directive (Proc, Dir_FD, Rel_FS, D_Ino);
             if Rel_FS = VFS.Error_Handle then
                Errno    := Error_Bad_File;
@@ -5540,7 +5608,9 @@ package body Userland.Syscall is
             end if;
 
             VFS.Open
-               (Key        => Rel_FS,
+               (Root_Key   => Root_FS,
+                Root_Ino   => Root_Ino,
+                Key        => Rel_FS,
                 Relative   => D_Ino,
                 Path       => Path,
                 Final_Key  => FS,
@@ -6571,6 +6641,8 @@ package body Userland.Syscall is
       Time_IAddr  : constant Integer_Address := Integer_Address (Time_Addr);
       Rel_FS, FS  : VFS.FS_Handle;
       D_Ino, Ino  : VFS.File_Inode_Number;
+      Root_FS     : VFS.FS_Handle;
+      Root_Ino    : VFS.File_Inode_Number;
       Succ        : VFS.FS_Status;
       User        : Unsigned_32;
       File_Desc   : File_Description_Acc;
@@ -6614,6 +6686,7 @@ package body Userland.Syscall is
                return;
             end if;
 
+            Process.Get_Root (Proc, Root_FS, Root_Ino);
             Resolve_AT_Directive (Proc, Dir_FD, Rel_FS, D_Ino);
             if Rel_FS = VFS.Error_Handle then
                Errno    := Error_Bad_File;
@@ -6622,7 +6695,9 @@ package body Userland.Syscall is
             end if;
 
             VFS.Open
-               (Key        => Rel_FS,
+               (Root_Key   => Root_FS,
+                Root_Ino   => Root_Ino,
+                Key        => Rel_FS,
                 Relative   => D_Ino,
                 Path       => Path,
                 Final_Key  => FS,

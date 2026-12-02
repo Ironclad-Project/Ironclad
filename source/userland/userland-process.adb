@@ -174,6 +174,8 @@ package body Userland.Process with SPARK_Mode => Off is
                 Parent          => 0,
                 Is_Traced       => False,
                 Tracer_FD       => 0,
+                Root_FS         => VFS.Error_Handle,
+                Root_Ino        => 0,
                 Current_Dir_FS  => VFS.Error_Handle,
                 Current_Dir_Ino => 0,
                 Thread_List     => [others => Error_TID],
@@ -204,6 +206,8 @@ package body Userland.Process with SPARK_Mode => Off is
                Registry (I).Controlling_TTY := Registry (P).Controlling_TTY;
                Registry (I).Parent          := Parent;
                Registry (I).Alloc_Base      := Registry (P).Alloc_Base;
+               Registry (I).Root_FS         := Registry (P).Root_FS;
+               Registry (I).Root_Ino        := Registry (P).Root_Ino;
                Registry (I).Current_Dir_FS  := Registry (P).Current_Dir_FS;
                Registry (I).Current_Dir_Ino := Registry (P).Current_Dir_Ino;
                Registry (I).Perms           := Registry (P).Perms;
@@ -222,8 +226,10 @@ package body Userland.Process with SPARK_Mode => Off is
                Synchronization.Release (Registry (P).Data_Mutex);
             else
                VFS.Get_Root
-                  (Registry (I).Current_Dir_FS,
-                   Registry (I).Current_Dir_Ino);
+                  (Registry (I).Root_FS,
+                   Registry (I).Root_Ino);
+               Registry (I).Current_Dir_FS  := Registry (I).Root_FS;
+               Registry (I).Current_Dir_Ino := Registry (I).Root_Ino;
                Reassign_Process_Addresses (PID (I));
             end if;
 
@@ -1451,6 +1457,37 @@ package body Userland.Process with SPARK_Mode => Off is
          FS  := VFS.Error_Handle;
          Ino := 0;
    end Get_CWD;
+
+   procedure Set_Root
+      (Proc : PID;
+       FS   : VFS.FS_Handle;
+       Ino  : VFS.File_Inode_Number)
+   is
+   begin
+      Synchronization.Seize (Registry (Proc).Data_Mutex);
+      Registry (Proc).Root_FS  := FS;
+      Registry (Proc).Root_Ino := Ino;
+      Synchronization.Release (Registry (Proc).Data_Mutex);
+   exception
+      when Constraint_Error =>
+         null;
+   end Set_Root;
+
+   procedure Get_Root
+      (Proc : PID;
+       FS   : out VFS.FS_Handle;
+       Ino  : out VFS.File_Inode_Number)
+   is
+   begin
+      Synchronization.Seize (Registry (Proc).Data_Mutex);
+      FS  := Registry (Proc).Root_FS;
+      Ino := Registry (Proc).Root_Ino;
+      Synchronization.Release (Registry (Proc).Data_Mutex);
+   exception
+      when Constraint_Error =>
+         FS  := VFS.Error_Handle;
+         Ino := 0;
+   end Get_Root;
 
    procedure Bump_Alloc_Base
       (P        : PID;

@@ -289,8 +289,7 @@ package body Arch.Interrupts with SPARK_Mode => Off is
             FStat (Ctx.X10, Ctx.X11, Ctx.X12, Ctx.X13,
                    Ctx.X14, Returned, Errno);
          when 18 =>
-            Pivot_Root (Ctx.X10, Ctx.X11, Ctx.X12, Ctx.X13,
-                Returned, Errno);
+            Chroot (Ctx.X10, Ctx.X11, Returned, Errno);
          when 19 =>
             Chdir (Ctx.X10, Returned, Errno);
          when 20 =>

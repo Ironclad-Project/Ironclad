@@ -69,6 +69,7 @@ release changes.
   layout.
 - Change `listthreads`'s data layout to return flags regarding thread state.
 - Replace the legacy `ioctl` syscall interface for a more POSIX `devctl`.
+- Replace `pivot_root` with a `chroot`.
 
 ### Non-code related changes
 

@@ -164,15 +164,6 @@ package VFS is
    procedure Get_Root (FS : out FS_Handle; Ino : out File_Inode_Number)
       with Pre => Is_Initialized;
 
-   procedure Pivot_Root
-      (New_Mount : String;
-       Old_Mount : String;
-       Success   : out Boolean)
-      with Pre =>
-         Is_Initialized and
-         New_Mount'Length <= Path_Buffer_Length and
-         Old_Mount'Length <= Path_Buffer_Length;
-
    --  Array of handles.
    type Mountpoint_Arr is array (Natural range <>) of FS_Handle;
 
@@ -297,7 +288,9 @@ package VFS is
    --  @param Symlink_Depth Symlink recursion depth (loop detection).
    Max_Symlink_Depth : constant := 40;  --  POSIX SYMLOOP_MAX
    procedure Open
-      (Key           : FS_Handle;
+      (Root_Key      : FS_Handle;
+       Root_Ino      : File_Inode_Number;
+       Key           : FS_Handle;
        Relative      : File_Inode_Number;
        Path          : String;
        Final_Key     : out FS_Handle;
@@ -321,7 +314,9 @@ package VFS is
    --  @param Made_Key FS Handle of the mount the inode was created in.
    --  @param Made_Ino The inode created, which the path may no longer name.
    procedure Create_Node
-      (Key      : FS_Handle;
+      (Root_Key : FS_Handle;
+       Root_Ino : File_Inode_Number;
+       Key      : FS_Handle;
        Relative : File_Inode_Number;
        Path     : String;
        Kind     : File_Type;
@@ -341,7 +336,9 @@ package VFS is
    --  @param User     UID to check against, 0 for root/bypass checks.
    --  @param Status   Status for the operation.
    procedure Create_Symbolic_Link
-      (Key      : FS_Handle;
+      (Root_Key : FS_Handle;
+       Root_Ino : File_Inode_Number;
+       Key      : FS_Handle;
        Relative : File_Inode_Number;
        Path     : String;
        Target   : String;
@@ -360,7 +357,9 @@ package VFS is
    --  @param User            UID to check against, 0 for root/bypass checks.
    --  @param Status          Status for the operation.
    procedure Create_Hard_Link
-      (Key             : FS_Handle;
+      (Root_Key        : FS_Handle;
+       Root_Ino        : File_Inode_Number;
+       Key             : FS_Handle;
        Relative_Path   : File_Inode_Number;
        Path            : String;
        Relative_Target : File_Inode_Number;
@@ -380,7 +379,9 @@ package VFS is
    --  @param User            UID to check against, 0 for root/bypass checks.
    --  @param Status          Status for the operation.
    procedure Rename
-      (Key             : FS_Handle;
+      (Root_Key        : FS_Handle;
+       Root_Ino        : File_Inode_Number;
+       Key             : FS_Handle;
        Relative_Source : File_Inode_Number;
        Source          : String;
        Relative_Target : File_Inode_Number;
@@ -399,7 +400,9 @@ package VFS is
    --  @param Do_Dir   If true, unlink directories if empty, else, fail on dir.
    --  @param Status   Status for the operation.
    procedure Unlink
-      (Key      : FS_Handle;
+      (Root_Key : FS_Handle;
+       Root_Ino : File_Inode_Number;
+       Key      : FS_Handle;
        Relative : File_Inode_Number;
        Path     : String;
        User     : Unsigned_32;
@@ -662,6 +665,8 @@ package VFS is
    ----------------------------------------------------------------------------
    --  FS-independent versions of operations, that rely on the driver to search
    --  for the appropriate FS, or operate on several FSes.
+   --  They dont care about current working directories or anything of the
+   --  kind, so their use is very discouraged for userland.
 
    --  Open a file with an absolute path system-wide.
    --  @param Path       Absolute path inside the mount, creation is not done.
@@ -777,7 +782,9 @@ private
    function Is_Initialized return Boolean is (Mounts /= null);
 
    procedure Open_Parent
-      (Key        : FS_Handle;
+      (Root_Key   : FS_Handle;
+       Root_Ino   : File_Inode_Number;
+       Key        : FS_Handle;
        Relative   : File_Inode_Number;
        Path       : String;
        User       : Unsigned_32;

@@ -123,7 +123,7 @@ Syscalls
 * sethostname::             Hostname setting.
 * unlink::                  Queue files for deletion.
 * fstat::                   Fetch file information.
-* pivot_root::              Pivot the root mountpoint.
+* chroot::                  Change the root of the process.
 * chdir::                   Current working directory manipulation.
 * devctl::                  Device driver and IO configuration multiplexer.
 * sched_yield::             Relinquish CPU time.
@@ -1028,7 +1028,7 @@ supported architectures and the ABI for each of them. Here is the table:
 @item
 @ref{fstat}.
 @item
-@ref{pivot_root}.
+@ref{chroot}.
 @item
 @ref{chdir}.
 @item
@@ -2120,35 +2120,30 @@ opening, either following or not following symlinks with
 @code{EFAULT}: The passed address for the path or stat buffer is not valid.
 @end itemize
 
-@node pivot_root
-@section pivot_root
+@node chroot
+@section chroot
 
 @example c
-int pivot_root(char *new_root, size_t new_len, char *old_root, size_t old_len);
+int chroot(const char *path);
 @end example
 
-This syscall pivots the root FS of the system into a new root mountpoint
-mounted at @code{new_root}. @code{old_root} will be where the root mountpoint
-will be moved to. The current working directory is not changed in any way. And
-this change is system-wide, there is no mount namespace manipulation, unlike
-Linux.
+This syscall changes the root directory of the calling process to that
+specified in @code{path}. This directory will be used for pathnames beginning
+with @code{/}. The root directory is inherited by all children of the calling
+process.
 
-@code{old_root} can not exist inside the old root, and only exist inside
-@code{new_root}.
+This call changes an ingredient in the pathname resolution process and does
+nothing else. In particular, it is not intended to be used for any kind of
+security purpose. This call does not change the current working directory, so
+that after the call @code{.} can be outside the tree rooted at @code{/}.
 
-This syscall returns 0 on success or @code{-1} on failure, with the errno:
+The syscall returns @code{0} on success or @code{-1} on failure with the
+following errno:
 
-@table @code
-@item EFAULT
-One of the buffers (or both) point to invalid memory.
-
-@item EINVAL
-The values passed do not point to actual mountpoints, or point to the same
-mountpoint.
-
-@item EACCES
-The caller process does not have the @code{MAC_CAP_SYS_MNT} capability.
-@end table
+@itemize @bullet
+@item
+@code{EFAULT}: The path buffer is not accessible.
+@end itemize
 
 @node chdir
 @section chdir

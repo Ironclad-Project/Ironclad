@@ -211,65 +211,6 @@ package body VFS is
       end if;
    end Get_Root;
 
-   procedure Pivot_Root
-      (New_Mount : String;
-       Old_Mount : String;
-       Success   : out Boolean)
-   is
-      New_Idx : FS_Handle := Error_Handle;
-      Succ    : FS_Status;
-      Key     : FS_Handle;
-      Ino     : File_Inode_Number;
-   begin
-      Success := False;
-
-      if Root_Idx = Error_Handle then
-         return;
-      end if;
-
-      Synchronization.Seize (Mounts_Mutex);
-
-      for I in Mounts'Range loop
-         if Mounts (I).Mounted_Dev /= Devices.Error_Handle and then
-            Mounts (I).Path_Buffer (1 .. Mounts (I).Path_Length) = New_Mount
-         then
-            New_Idx := I;
-         end if;
-      end loop;
-
-      if New_Idx /= Error_Handle and then New_Idx /= Root_Idx then
-         Open
-            (Key        => New_Idx,
-             Relative   => Mounts (New_Idx).Root_Ino,
-             Path       => "./" & Old_Mount,
-             Final_Key  => Key,
-             Ino        => Ino,
-             Success    => Succ,
-             User       => 0,
-             Want_Read  => True,
-             Want_Write => False);
-         if Succ /= FS_Success then
-            goto Cleanup;
-         end if;
-
-         Mounts (Root_Idx).Path_Buffer (1 .. Old_Mount'Length) := Old_Mount;
-         Mounts (Root_Idx).Path_Length := Old_Mount'Length;
-         Mounts (Root_Idx).Base_Key    := Key;
-         Mounts (Root_Idx).Base_Ino    := Ino;
-
-         Root_Idx := New_Idx;
-
-         Mounts (Root_Idx).Path_Buffer (1) := '/';
-         Mounts (Root_Idx).Path_Length := 1;
-         Mounts (Root_Idx).Base_Key    := Error_Handle;
-         Mounts (Root_Idx).Base_Ino    := 0;
-         Success := True;
-      end if;
-
-   <<Cleanup>>
-      Synchronization.Release (Mounts_Mutex);
-   end Pivot_Root;
-
    procedure List_All (List : out Mountpoint_Arr; Total : out Natural) is
       pragma Annotate (GNATprove, False_Positive, "range check might fail",
                        "in List? how?");
@@ -415,7 +356,9 @@ package body VFS is
    end Get_Max_Length;
    ----------------------------------------------------------------------------
    procedure Open
-      (Key           : FS_Handle;
+      (Root_Key      : FS_Handle;
+       Root_Ino      : File_Inode_Number;
+       Key           : FS_Handle;
        Relative      : File_Inode_Number;
        Path          : String;
        Final_Key     : out FS_Handle;
@@ -472,8 +415,8 @@ package body VFS is
       end if;
 
       if Is_Absolute (Path) then
-         Actual_Key := Root_Idx;
-         Actual_Ino := Mounts (Root_Idx).Root_Ino;
+         Actual_Key := Root_Key;
+         Actual_Ino := Root_Ino;
       end if;
 
       Path_Idx := 0;
@@ -615,7 +558,9 @@ package body VFS is
                end if;
 
                Open
-                  (Key           => Orig_Key,
+                  (Root_Key      => Root_Key,
+                   Root_Ino      => Root_Ino,
+                   Key           => Orig_Key,
                    Relative      => Orig_Ino,
                    Path          => Symlink_Path (1 .. Symlink_Len),
                    Final_Key     => Final_Key,
@@ -629,12 +574,12 @@ package body VFS is
                goto Cleanup_Only_Return;
             elsif Entry_Stat.Type_Of_File = File_Directory then
                --  Check whether we are going up on mounts.
-               if Actual_Key /= Root_Idx and then
+               if Actual_Key /= Root_Key and then
                   Mounts (Actual_Key).Root_Ino = Actual_Ino and then
                   Path (Path'First + Path_Idx .. Path'First + Path_Last) = ".."
                then
-                  Actual_Ino := Mounts (Root_Idx).Root_Ino;
-                  Actual_Key := Root_Idx;
+                  Actual_Ino := Root_Ino;
+                  Actual_Key := Root_Key;
                else
                   for I in Mounts'Range loop
                      if Mounts (I).Mounted_Dev /= Devices.Error_Handle and then
@@ -656,12 +601,12 @@ package body VFS is
          --  we are at a symlink or directory.
          case Entry_Stat.Type_Of_File is
             when File_Directory =>
-               if Actual_Key /= Root_Idx and then
+               if Actual_Key /= Root_Key and then
                   Mounts (Actual_Key).Root_Ino = Actual_Ino and then
                   Path (Path'First + Path_Idx .. Path'First + Path_Last) = ".."
                then
-                  Actual_Ino := Mounts (Root_Idx).Root_Ino;
-                  Actual_Key := Root_Idx;
+                  Actual_Ino := Root_Ino;
+                  Actual_Key := Root_Key;
                   VFS.Stat (Actual_Key, Actual_Ino, Entry_Stat, Success);
                   if Success /= FS_Success then
                      goto Invalid_Value_Return;
@@ -715,7 +660,9 @@ package body VFS is
                end if;
 
                Open
-                  (Key           => Orig_Key,
+                  (Root_Key      => Root_Key,
+                   Root_Ino      => Root_Ino,
+                   Key           => Orig_Key,
                    Relative      => Orig_Ino,
                    Path          => Symlink_Path (1 .. Symlink_Len) & "/" &
                               Path (Path'First + Path_Last + 1 .. Path'Last),
@@ -796,7 +743,9 @@ package body VFS is
    end Open;
 
    procedure Create_Node
-      (Key      : FS_Handle;
+      (Root_Key : FS_Handle;
+       Root_Ino : File_Inode_Number;
+       Key      : FS_Handle;
        Relative : File_Inode_Number;
        Path     : String;
        Kind     : File_Type;
@@ -813,7 +762,9 @@ package body VFS is
       Made_Key := Error_Handle;
       Made_Ino := 0;
       Open_Parent
-         (Key        => Key,
+         (Root_Key   => Root_Key,
+          Root_Ino   => Root_Ino,
+          Key        => Key,
           Relative   => Relative,
           Path       => Path,
           User       => User,
@@ -848,7 +799,9 @@ package body VFS is
    end Create_Node;
 
    procedure Create_Symbolic_Link
-      (Key      : FS_Handle;
+      (Root_Key : FS_Handle;
+       Root_Ino : File_Inode_Number;
+       Key      : FS_Handle;
        Relative : File_Inode_Number;
        Path     : String;
        Target   : String;
@@ -861,7 +814,9 @@ package body VFS is
       Child_End, Parent_Idx : Natural := 0;
    begin
       Open_Parent
-         (Key        => Key,
+         (Root_Key   => Root_Key,
+          Root_Ino   => Root_Ino,
+          Key        => Key,
           Relative   => Relative,
           Path       => Path,
           User       => User,
@@ -886,7 +841,9 @@ package body VFS is
    end Create_Symbolic_Link;
 
    procedure Create_Hard_Link
-      (Key             : FS_Handle;
+      (Root_Key        : FS_Handle;
+       Root_Ino        : File_Inode_Number;
+       Key             : FS_Handle;
        Relative_Path   : File_Inode_Number;
        Path            : String;
        Relative_Target : File_Inode_Number;
@@ -900,7 +857,9 @@ package body VFS is
       Child_End_Target, Parent_Idx_Target : Natural := 0;
    begin
       Open_Parent
-         (Key        => Key,
+         (Root_Key   => Root_Key,
+          Root_Ino   => Root_Ino,
+          Key        => Key,
           Relative   => Relative_Path,
           Path       => Path,
           User       => User,
@@ -913,7 +872,9 @@ package body VFS is
          return;
       end if;
       Open_Parent
-         (Key        => Key,
+         (Root_Key   => Root_Key,
+          Root_Ino   => Root_Ino,
+          Key        => Key,
           Relative   => Relative_Target,
           Path       => Target,
           User       => User,
@@ -947,7 +908,9 @@ package body VFS is
    end Create_Hard_Link;
 
    procedure Rename
-      (Key             : FS_Handle;
+      (Root_Key        : FS_Handle;
+       Root_Ino        : File_Inode_Number;
+       Key             : FS_Handle;
        Relative_Source : File_Inode_Number;
        Source          : String;
        Relative_Target : File_Inode_Number;
@@ -962,7 +925,9 @@ package body VFS is
       Child_End_Target, Parent_Idx_Target : Natural := 0;
    begin
       Open_Parent
-         (Key        => Key,
+         (Root_Key   => Root_Key,
+          Root_Ino   => Root_Ino,
+          Key        => Key,
           Relative   => Relative_Source,
           Path       => Source,
           User       => User,
@@ -975,7 +940,9 @@ package body VFS is
          return;
       end if;
       Open_Parent
-         (Key        => Key,
+         (Root_Key   => Root_Key,
+          Root_Ino   => Root_Ino,
+          Key        => Key,
           Relative   => Relative_Target,
           Path       => Target,
           User       => User,
@@ -1020,7 +987,9 @@ package body VFS is
    end Rename;
 
    procedure Unlink
-      (Key      : FS_Handle;
+      (Root_Key : FS_Handle;
+       Root_Ino : File_Inode_Number;
+       Key      : FS_Handle;
        Relative : File_Inode_Number;
        Path     : String;
        User     : Unsigned_32;
@@ -1032,7 +1001,9 @@ package body VFS is
       Child_End, Parent_Idx : Natural := 0;
    begin
       Open_Parent
-         (Key        => Key,
+         (Root_Key   => Root_Key,
+          Root_Ino   => Root_Ino,
+          Key        => Key,
           Relative   => Relative,
           Path       => Path,
           User       => User,
@@ -1480,7 +1451,9 @@ package body VFS is
       end if;
 
       Open
-         (Key        => Root_Idx,
+         (Root_Key   => Root_Idx,
+          Root_Ino   => Mounts (Root_Idx).Root_Ino,
+          Key        => Root_Idx,
           Relative   => Mounts (Root_Idx).Root_Ino,
           Path       => Path,
           Final_Key  => Key,
@@ -1527,7 +1500,9 @@ package body VFS is
       end if;
 
       Create_Node
-         (Key      => Root_Idx,
+         (Root_Key => Root_Idx,
+          Root_Ino => Mounts (Root_Idx).Root_Ino,
+          Key      => Root_Idx,
           Relative => Mounts (Root_Idx).Root_Ino,
           Path     => Path,
           Kind     => Kind,
@@ -1594,7 +1569,9 @@ package body VFS is
    end Can_Access_File;
    ----------------------------------------------------------------------------
    procedure Open_Parent
-      (Key        : FS_Handle;
+      (Root_Key   : FS_Handle;
+       Root_Ino   : File_Inode_Number;
+       Key        : FS_Handle;
        Relative   : File_Inode_Number;
        Path       : String;
        User       : Unsigned_32;
@@ -1623,12 +1600,14 @@ package body VFS is
          --  Accomodate root-based paths like '/mnt', if we dont do this, we
          --  will open empty strings next step.
          if Parent_Idx + 1 = Path'Length and then Path (Path'First) = '/' then
-            Rela_Final := Root_Idx;
-            Ino := Mounts (Root_Idx).Root_Ino;
+            Rela_Final := Root_Key;
+            Ino := Root_Ino;
             Status := FS_Success;
          else
             Open
-               (Key           => Key,
+               (Root_Key   => Root_Key,
+                Root_Ino   => Root_Ino,
+                Key           => Key,
                 Relative      => Relative,
                 Path          => Path (Path'First .. Path'Last - 1 -
                                        Parent_Idx),

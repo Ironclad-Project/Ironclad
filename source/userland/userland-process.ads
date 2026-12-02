@@ -631,6 +631,20 @@ package Userland.Process is
        Ino  : out VFS.File_Inode_Number)
       with Pre => Proc /= Error_PID;
 
+   --  Set the current root.
+   procedure Set_Root
+      (Proc : PID;
+       FS   : VFS.FS_Handle;
+       Ino  : VFS.File_Inode_Number)
+      with Pre => Proc /= Error_PID;
+
+   --  Get the current root.
+   procedure Get_Root
+      (Proc : PID;
+       FS   : out VFS.FS_Handle;
+       Ino  : out VFS.File_Inode_Number)
+      with Pre => Proc /= Error_PID;
+
    --  Give back the address space of a process that has exited, which it
    --  can never touch again.
    --  @param Proc Process to operate on.
@@ -1101,6 +1115,8 @@ private
       Parent          : PID;
       Is_Traced       : Boolean;
       Tracer_FD       : Natural range 0 .. Max_File_Count - 1;
+      Root_FS         : VFS.FS_Handle;
+      Root_Ino        : VFS.File_Inode_Number;
       Current_Dir_FS  : VFS.FS_Handle;
       Current_Dir_Ino : VFS.File_Inode_Number;
       Thread_List     : Thread_Arr;
