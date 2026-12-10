@@ -21,6 +21,7 @@ with Devices.PCI.VirtioBlk;
 with Devices.PCI.VirtioRNG;
 with Devices.PCI.VirtioNet;
 with Devices.PCI;
+with Devices.USB;
 with Devices.Console;
 with Devices.DSP;
 with Devices.Loopback;
@@ -47,13 +48,14 @@ package body Devices is
           TTY.Init'Access,
           Power_Buttons.Init'Access];
 
-      PCI_Drivers : constant array (1 .. 6) of Driver_Callback :=
+      PCI_Drivers : constant array (1 .. 7) of Driver_Callback :=
          [PCI.i6300ESB.Init'Access,
           PCI.NVMe.Init'Access,
           PCI.SATA.Init'Access,
           PCI.VirtioBlk.Init'Access,
           PCI.VirtioRNG.Init'Access,
-          PCI.VirtioNet.Init'Access];
+          PCI.VirtioNet.Init'Access,
+          USB.Init'Access];
 
       Success : Boolean;
    begin

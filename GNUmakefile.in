@@ -89,7 +89,7 @@ override ADAFILES := $(shell find -L '$(call SHESCAPE,$(SRCDIR))/source' -type f
 
 # The same for the sources and headers of the dependencies built into the
 # kernel, so that editing or bumping one rebuilds it as well.
-override DEPSFILES := $(shell find -L $(foreach d,freestanding-c-hdrs/include freestanding-lgrt/src uacpi/include uacpi/source flanterm/src,'$(call SHESCAPE,$(SRCDIR))/$(d)') -type f | $(SED) 's/[[:blank:]]/\\&/g')
+override DEPSFILES := $(shell find -L $(foreach d,freestanding-c-hdrs/include freestanding-lgrt/src uacpi/include uacpi/source flanterm/src tendril/include tendril/src,'$(call SHESCAPE,$(SRCDIR))/$(d)') -type f | $(SED) 's/[[:blank:]]/\\&/g')
 
 ###############################################################################
 # Rules for generating executables, documentation, and other artifacts.
@@ -196,7 +196,7 @@ distclean: clean
 
 .PHONY: maintainer-clean
 maintainer-clean: distclean
-	cd '$(call SHESCAPE,$(SRCDIR))' && rm -rf configure build-aux *'~' autom4te.cache aclocal.m4 freestanding-c-hdrs freestanding-lgrt flanterm uacpi
+	cd '$(call SHESCAPE,$(SRCDIR))' && rm -rf configure build-aux *'~' autom4te.cache aclocal.m4 freestanding-c-hdrs freestanding-lgrt flanterm uacpi tendril
 ###############################################################################
 # Create a release tarball.
 .PHONY: dist
@@ -222,6 +222,9 @@ dist:
 	rm -rf "$(DIST_OUTPUT)"/uacpi/.github
 	rm -rf "$(DIST_OUTPUT)"/uacpi/.gitignore
 	rm -rf "$(DIST_OUTPUT)"/uacpi/tests
+	rm -rf "$(DIST_OUTPUT)"/tendril/.git
+	rm -rf "$(DIST_OUTPUT)"/tendril/.github
+	rm -rf "$(DIST_OUTPUT)"/tendril/tests
 	echo "$(PACKAGE_VERSION)" >"$(DIST_OUTPUT)"/version
 	find "$(DIST_OUTPUT)" -type f -perm -100 -exec chmod 755 '{}' +
 	find "$(DIST_OUTPUT)" -type f ! -perm -100 -exec chmod 644 '{}' +

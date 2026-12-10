@@ -81,6 +81,12 @@ if ! test -f version; then
         https://github.com/uACPI/uACPI.git \
         uacpi \
         c0edecef62bcac6ce3f783540099190bafadadda
+
+    # 0.3.0
+    clone_repo_commit \
+        https://github.com/Mintsuki/Tendril.git \
+        tendril \
+        ee8e5757b8686db9f441638702056004e60fa032
 fi
 
 for auxfile in $AUXFILES; do

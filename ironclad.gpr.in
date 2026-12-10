@@ -38,6 +38,7 @@ project Ironclad is
       "@SRCDIR@/source/arch",
       "@SRCDIR@/source/cryptography",
       "@SRCDIR@/source/devices/pci",
+      "@SRCDIR@/source/devices/usb",
       "@SRCDIR@/source/devices",
       "@SRCDIR@/source/ipc",
       "@SRCDIR@/source/memory",
@@ -47,7 +48,10 @@ project Ironclad is
       "@SRCDIR@/source/vfs",
       "@SRCDIR@/source/virtualization",
       "@SRCDIR@/source",
-      "@SRCDIR@/freestanding-lgrt/src"
+      "@SRCDIR@/freestanding-lgrt/src",
+      "@SRCDIR@/tendril/src/class",
+      "@SRCDIR@/tendril/src/core",
+      "@SRCDIR@/tendril/src/hcd"
    );
 
    case Arch is
@@ -152,8 +156,18 @@ project Ironclad is
          "-fno-common",
          "-fno-strict-aliasing",
          "-I@SRCDIR@/uacpi/include",
+         "-I@SRCDIR@/tendril/include",
          "-isystem@SRCDIR@/freestanding-c-hdrs/include"
       ) & Split (Preprocessor_Flags, " ");
+
+      --  UHCI controllers are only reached through port I/O, which riscv64
+      --  does not have.
+      case Arch is
+         when "riscv64-limine" =>
+            Base_C_Switches := Base_C_Switches & ("-DTENDRIL_NO_UHCI");
+         when "x86_64-limine" =>
+            null;
+      end case;
 
       --  GCC before 13 passes the prefix maps on to the assembler only in
       --  this form.

@@ -53,6 +53,7 @@ release changes.
 - Add support for FAT long filenames, keeping files reachable by their short
   names.
 - Add write support for FAT filesystems.
+- Add support for USB host controllers with the Tendril library.
 
 ### Breaking changes
 

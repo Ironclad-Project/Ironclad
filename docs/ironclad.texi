@@ -6384,6 +6384,16 @@ int main() @{
 @}
 @end example
 
+@subsection USB devices
+
+USB host controllers on PCI are driven with the
+@uref{https://github.com/Mintsuki/Tendril, Tendril} library: xHCI, EHCI, OHCI,
+and, on @code{x86_64-limine}, UHCI. Ironclad waits for the devices plugged in
+at boot to be set up before going on.
+
+The controllers raise no interrupts, they are polled while their devices are
+read, written, or polled.
+
 @subsection dsp[0..x]/mixer[0..x]
 
 Open Sound System (OSS) pseudodevices. See
