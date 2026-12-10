@@ -19,8 +19,8 @@ with Synchronization;
 with Devices.PCI;
 
 package Devices.USB with SPARK_Mode => Off is
-   --  Take the PCI USB host controllers over, and wait for the devices
-   --  plugged in to be set up.
+   --  Take the PCI USB host controllers over, wait for the devices plugged in
+   --  to be set up, and register them.
    procedure Init (Success : out Boolean);
 
 private
@@ -37,6 +37,36 @@ private
    Max_Controllers : constant := 16;
    type Controller_Arr is array (1 .. Max_Controllers) of Controller_Acc;
    Controllers : Controller_Arr := [others => null];
+
+   --  Whether Init is still waiting for the devices plugged in at boot.
+   --  Devices that come later are not registered, but one that comes back
+   --  where a registered one was is taken as it, see Get_Location.
+   Is_Booting : Boolean := True with Volatile;
+
+   --  Poll a controller, taking its mutex.
+   procedure Poll (Ctrl : Controller_Acc);
+
+   --  Find the controller of a struct tendril_device.
+   function Get_Controller (Dev : System.Address) return Controller_Acc;
+
+   --  A key for where a struct tendril_device is plugged: its controller in
+   --  the highest byte, then the ports leading to it from the root, one in
+   --  each byte, so that keys order devices by where they are.
+   function Get_Location (Dev : System.Address) return Unsigned_64;
+
+   --  Completion of an asynchronous operation of the library, which takes
+   --  Complete as its done function and the completion as its context.
+   type Completion is record
+      Is_Done : Boolean;
+      Status  : int;
+   end record with Convention => C, Volatile;
+
+   procedure Complete (Ctx : System.Address; Status : int)
+      with Convention => C;
+
+   --  Poll a controller until a completion is done, letting others take the
+   --  controller in between.
+   procedure Wait (Ctrl : Controller_Acc; Done : Completion);
 
    procedure Add_Controller (Dev : Devices.PCI.PCI_Device; HC_Type : int);
    procedure Wait_For_Boot_Devices;

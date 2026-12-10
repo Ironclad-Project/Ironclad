@@ -54,6 +54,7 @@ release changes.
   names.
 - Add write support for FAT filesystems.
 - Add support for USB host controllers with the Tendril library.
+- Add support for USB mass storage.
 
 ### Breaking changes
 

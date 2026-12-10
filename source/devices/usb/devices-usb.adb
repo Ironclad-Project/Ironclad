@@ -24,9 +24,13 @@ with Arch.Snippets;
 with Memory.MMU;
 with Memory.Physical;
 with Messages;
+with Scheduler;
 with Time; use Time;
+with Devices.USB.Storage;
 
 package body Devices.USB with SPARK_Mode => Off is
+   use type System.Address;
+
    package A is new Alignment (Unsigned_64);
 
    procedure Free is new Ada.Unchecked_Deallocation
@@ -62,6 +66,8 @@ package body Devices.USB with SPARK_Mode => Off is
    begin
       Success := True;
 
+      Storage.Register_Driver;
+
       for K of Kinds loop
          for Idx in 1 .. Devices.PCI.Enumerate_Devices (16#0C#, 16#03#,
                                                          K.Prog_If)
@@ -75,14 +81,84 @@ package body Devices.USB with SPARK_Mode => Off is
       end loop;
 
       if (for all C of Controllers => C = null) then
+         Is_Booting := False;
          return;
       end if;
 
       Wait_For_Boot_Devices;
+      Is_Booting := False;
+
+      Storage.Init (Success);
    exception
       when Constraint_Error =>
          Success := False;
    end Init;
+
+   procedure Poll (Ctrl : Controller_Acc) is
+      Discard : Unsigned_64;
+   begin
+      Synchronization.Seize (Ctrl.Mutex);
+      Discard := HC_Poll (Ctrl.HC);
+      Synchronization.Release (Ctrl.Mutex);
+   exception
+      when Constraint_Error =>
+         null;
+   end Poll;
+
+   function Get_Controller (Dev : System.Address) return Controller_Acc is
+      HC : constant System.Address := Device_HC (Dev);
+   begin
+      for C of Controllers loop
+         if C /= null and then C.HC = HC then
+            return C;
+         end if;
+      end loop;
+      return null;
+   end Get_Controller;
+
+   function Get_Location (Dev : System.Address) return Unsigned_64 is
+      Ports : array (1 .. 7) of Unsigned_8 := [others => 0];
+      Count : Natural := 0;
+      Curr  : System.Address := Dev;
+      Ctrl  : constant Controller_Acc := Get_Controller (Dev);
+      Key   : Unsigned_64 := 0;
+   begin
+      while Curr /= System.Null_Address and Count < Ports'Length loop
+         Ports (Ports'Last - Count) := Device_Port (Curr);
+         Count := Count + 1;
+         Curr  := Device_Parent (Curr);
+      end loop;
+
+      for I in 1 .. Max_Controllers loop
+         if Controllers (I) = Ctrl then
+            Key := Shift_Left (Unsigned_64 (I), 56);
+         end if;
+      end loop;
+      for I in 1 .. Count loop
+         Key := Key or Shift_Left
+            (Unsigned_64 (Ports (Ports'Last - Count + I)), 56 - 8 * I);
+      end loop;
+      return Key;
+   exception
+      when Constraint_Error =>
+         return 0;
+   end Get_Location;
+
+   procedure Complete (Ctx : System.Address; Status : int) is
+      Done : Completion with Import, Address => Ctx;
+   begin
+      Done.Status  := Status;
+      Done.Is_Done := True;
+   end Complete;
+
+   procedure Wait (Ctrl : Controller_Acc; Done : Completion) is
+   begin
+      loop
+         Poll (Ctrl);
+         exit when Done.Is_Done;
+         Scheduler.Yield_If_Able;
+      end loop;
+   end Wait;
 
    procedure Add_Controller (Dev : Devices.PCI.PCI_Device; HC_Type : int) is
       BAR      : Devices.PCI.Base_Address_Register;

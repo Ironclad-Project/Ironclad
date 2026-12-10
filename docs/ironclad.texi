@@ -6088,8 +6088,7 @@ devctl(fd, BLKGETSIZE64, &pointer_to_u64, 0, NULL);
 This call gets the size of @code{fd} in bytes if it is a block device.
 @end table
 
-The disks of the @code{sata}, @code{nvme} and @code{virtio-blk} drivers also
-take this one:
+Storage disks also take:
 
 @table @code
 @item BLKRRPART
@@ -6389,10 +6388,29 @@ int main() @{
 USB host controllers on PCI are driven with the
 @uref{https://github.com/Mintsuki/Tendril, Tendril} library: xHCI, EHCI, OHCI,
 and, on @code{x86_64-limine}, UHCI. Ironclad waits for the devices plugged in
-at boot to be set up before going on.
+at boot to be set up before going on, so that the root can be on one of them,
+and registers them as the devices below. Devices plugged in later are not
+registered, and a device that comes back on the port one was on, as after an
+error that made its controller enumerate it again, is taken as the device it
+was.
 
 The controllers raise no interrupts, they are polled while their devices are
 read, written, or polled.
+
+@subsubsection usbdisk[1..x]
+
+The devices starting by @code{usbdisk} represent USB mass storage units with a
+medium, numbered from 1 in the order of the ports they are plugged in to.
+
+These disks have internal caching at the driver level, so they must be
+@code{sync}'d for data integrity when wanting to ensure data coherency, which
+also flushes the cache of the unit itself.
+
+To launch qemu with a USB disk, use something like:
+
+@example sh
+qemu-system-x86_64 -device qemu-xhci -device usb-storage,drive=stick -drive id=stick,file=<disk contents>,format=raw,if=none
+@end example
 
 @subsection dsp[0..x]/mixer[0..x]
 
