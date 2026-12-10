@@ -16,6 +16,7 @@ package Interfaces.C with Pure is
    UCHAR_MAX : constant := 255;
 
    --  The bulk of the types.
+   type C_bool is new Boolean with Convention => C;
    type int   is new Integer;
    type short is new Short_Integer;
    type long  is range -(2 ** (Long_Integer'Size - Integer'(1))) ..
