@@ -15,6 +15,24 @@ stable, this section will have a table of all supported releases.
 Here is a history of all releases ordered by release date including upcoming
 release changes.
 
+## 0.9.0 - Fri Dec 11, 2026
+
+### Non-breaking changes
+
+- 🦗🦗🦗
+
+### Breaking changes
+
+- 🦗🦗🦗
+
+### Non-code related changes
+
+- 🦗🦗🦗
+
+### The people behind this release
+
+- 🦗🦗🦗
+
 ## Upcoming release
 
 ### Non-breaking changes
@@ -76,7 +94,9 @@ release changes.
 
 ### Non-code related changes
 
-- 🦗🦗🦗
+- New website.
+- New infrastucture for the project including repositories and CIs at
+  https://ironclad-os.org.
 
 ### The people behind this release
 
