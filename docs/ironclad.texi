@@ -235,8 +235,7 @@ Syscalls
 
 Open Sound System (OSS) Support
 
-* Specification::                 Specification of OSS and formal details.
-* Ironclad-specific OSS details:: Ironclad-specific quirks.
+* How OSS works::                 API basics and mission.
 
 Networking
 
@@ -5789,16 +5788,24 @@ coordinate does not fit in the width given above.
 @node Open Sound System (OSS) Support
 @chapter Open Sound System (OSS) Support
 
-This chapter gives all the details on how Ironclad handles sound.
-
-@node Specification
-@section Specification
-
 Ironclad implements OSS 4, which has a specification that can be found
-@url{http://manuals.opensound.com/developer/, here}.
+@url{http://manuals.opensound.com/developer/, here}. This specification section
+will replicate it contextualized in Ironclad, which will be perfectly
+compatible, but will not cover aspects that Ironclad doesn't implement.
 
-@node Ironclad-specific OSS details
-@section Ironclad-specific OSS details
+@node How OSS works
+@section How OSS works
+
+The principal design goal of the OSS API is agressive simplicity. Standard
+POSIX calls like @code{read}, @code{write}, and @code{devctl}, over
+kernel-exposed objects in @code{/dev}, form the backbone of how OSS is used.
+
+The kernel will expose @code{/dev/dsp} and @code{/dev/mixer}, representing
+the default device for playback/recording and its mixer respectively, alongside
+individual numbered devices for every card.
+
+@node Interfacing with devices
+@section Interfacing with devices
 
 Devices start as 8 bit unsigned mono at 8 kHz, or the closest rate supported,
 as OSS mandates, but they are not notified of being opened or closed. This is
@@ -5807,6 +5814,96 @@ kept from one use to the next, and what was written plays out after the device
 is closed. This should not cause issues as devices should not be used without
 checking those first (at least by any sane app, a user piping data to
 @code{/dev/dsp} from the command line could get a nasty surprise).
+
+Devices can be used to read or write data using the @code{read} and
+@code{write} syscalls, and support a number of @code{devctl} calls, some common
+to every OSS device, some unique to the specific device, the list of these
+calls is:
+
+@c FIXME: Add individual documentation to each of these calls.
+
+@example c
+// Common calls.
+#define OSS_GETVERSION      0x80044D76
+#define SNDCTL_SYSINFO      0x84E05801
+#define SNDCTL_MIXERINFO    0xC470580A
+#define SNDCTL_CARDINFO     0xC498580B
+#define SNDCTL_AUDIOINFO    0xC49C5807
+#define SNDCTL_AUDIOINFO_EX 0xC49C580D
+#define SNDCTL_ENGINEINFO   0xC49C580C
+
+// Calls for DSPs.
+#define SNDCTL_DSP_BIND_CHANNEL      0xC0045041
+#define SNDCTL_DSP_CHANNELS          0xC0045006
+#define SNDCTL_DSP_COOKEDMODE        0x4004501E
+#define SNDCTL_DSP_CURRENT_IPTR      0x80905023
+#define SNDCTL_DSP_CURRENT_OPTR      0x80905024
+#define SNDCTL_DSP_GETBLKSIZE        0xC0045004
+#define SNDCTL_DSP_GETCAPS           0x8004500F
+#define SNDCTL_DSP_GETCHANNELMASK    0xC0045040
+#define SNDCTL_DSP_GET_CHNORDER      0x8008502A
+#define SNDCTL_DSP_GETERROR          0x80685019
+#define SNDCTL_DSP_GETFMTS           0x8004500B
+#define SNDCTL_DSP_GETIPEAKS         0x8100502B
+#define SNDCTL_DSP_GETIPTR           0x800C5011
+#define SNDCTL_DSP_GETISPACE         0x8010500D
+#define SNDCTL_DSP_GETODELAY         0x80045017
+#define SNDCTL_DSP_GETOPEAKS         0x8100502C
+#define SNDCTL_DSP_GETOPTR           0x800C5012
+#define SNDCTL_DSP_GETOSPACE         0x8010500C
+#define SNDCTL_DSP_GET_PLAYTGT_NAMES 0x8DC85027
+#define SNDCTL_DSP_GETPLAYVOL        0x80045018
+#define SNDCTL_DSP_GET_RECSRC_NAMES  0x8DC85025
+#define SNDCTL_DSP_GET_RECSRC        0x80045026
+#define SNDCTL_DSP_GETRECVOL         0x80045029
+#define SNDCTL_DSP_GETTRIGGER        0x80045010
+#define SNDCTL_DSP_HALT_INPUT        0x5021
+#define SNDCTL_DSP_HALT_OUTPUT       0x5022
+#define SNDCTL_DSP_HALT              0x5000
+#define SNDCTL_DSP_LOW_WATER         0x40045022
+#define SNDCTL_DSP_NONBLOCK          0x500E
+#define SNDCTL_DSP_POLICY            0x4004502D
+#define SNDCTL_DSP_POST              0x5008
+#define SNDCTL_DSP_READCTL           0xC11C501A
+#define SNDCTL_DSP_SETDUPLEX         0x5016
+#define SNDCTL_DSP_SETFMT            0xC0045005
+#define SNDCTL_DSP_SETFRAGMENT       0xC004500A
+#define SNDCTL_DSP_SET_PLAYTGT       0xC0045028
+#define SNDCTL_DSP_SETPLAYVOL        0xC0045018
+#define SNDCTL_DSP_SET_RECSRC        0xC0045026
+#define SNDCTL_DSP_SETRECVOL         0xC0045029
+#define SNDCTL_DSP_SETSYNCRO         0x5015
+#define SNDCTL_DSP_SETTRIGGER        0x40045010
+#define SNDCTL_DSP_SILENCE           0x501F
+#define SNDCTL_DSP_SKIP              0x5020
+#define SNDCTL_DSP_SPEED             0xC0045002
+#define SNDCTL_DSP_SUBDIVIDE         0xC0045009
+#define SNDCTL_DSP_SYNCGROUP         0xC048501C
+#define SNDCTL_DSP_SYNC              0x5001
+#define SNDCTL_DSP_SYNCSTART         0x4004501D
+#define SNDCTL_DSP_WRITECTL          0xC11C501B
+#define SNDCTL_DSP_PROFILE           0x40045017
+#define SNDCTL_SETSONG               0x40405902
+#define SNDCTL_DSP_STEREO            0xC0045003
+
+// Calls for MIDI devices.
+#define SNDCTL_MIDI_INFO     0xC074510C
+#define SNDCTL_MIDI_MTCINPUT 0xC0046D03
+#define SNDCTL_MIDI_PRETIME  0xC0046D00
+#define SNDCTL_MIDI_SETMODE  0xC0046D06
+
+// Calls for mixers.
+#define SNDCTL_MIX_READ_VOLUME     0x80044D00
+#define SNDCTL_MIX_READ_PCM        0x80044D04
+#define SNDCTL_MIX_READ_STEREODEVS 0x80044DFB
+#define SNDCTL_MIX_READ_CAPS       0x80044DFC
+#define SNDCTL_MIX_READ_RECMASK    0x80044DFD
+#define SNDCTL_MIX_READ_DEVMASK    0x80044DFE
+#define SNDCTL_MIX_READ_RECSRC     0x80044DFF
+#define SNDCTL_MIX_WRITE_VOLUME    0xC0044D00
+#define SNDCTL_MIX_WRITE_PCM       0xC0044D04
+#define SNDCTL_MIX_WRITE_RECSRC    0xC0044DFF
+@end example
 
 @node Networking
 @chapter Networking
