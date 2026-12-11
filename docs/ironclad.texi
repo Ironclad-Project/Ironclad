@@ -6386,13 +6386,11 @@ int main() @{
 @subsection USB devices
 
 USB host controllers on PCI are driven with the
-@uref{https://github.com/Mintsuki/Tendril, Tendril} library: xHCI, EHCI, OHCI,
-and, on @code{x86_64-limine}, UHCI. Ironclad waits for the devices plugged in
-at boot to be set up before going on, so that the root can be on one of them,
-and registers them as the devices below. Devices plugged in later are not
-registered, and a device that comes back on the port one was on, as after an
-error that made its controller enumerate it again, is taken as the device it
-was.
+@uref{https://github.com/Mintsuki/Tendril, Tendril} library, implementing
+xHCI, EHCI, OHCI, and, on @code{x86_64-limine}, UHCI. Ironclad waits for the
+devices plugged in at boot to be set up before going on, so that the root can
+be on one of them, and registers them as the devices below. Devices plugged in
+later are not registered.
 
 The controllers raise no interrupts, they are polled while their devices are
 read, written, or polled.
@@ -6410,6 +6408,43 @@ To launch qemu with a USB disk, use something like:
 
 @example sh
 qemu-system-x86_64 -device qemu-xhci -device usb-storage,drive=stick -drive id=stick,file=<disk contents>,format=raw,if=none
+@end example
+
+@subsubsection usbkeyboard[1..x]/usbmouse[1..x]
+
+The devices starting by @code{usbkeyboard} and @code{usbmouse} represent the
+keyboards and pointing devices of the USB devices found at boot, numbered from
+1 in the order of the ports they are plugged in to. A USB device with both,
+like the receiver of a wireless keyboard and mouse, has one of each.
+
+Keys repeat as on a PS/2 keyboard after a reset, 10.9 times a second once held
+for half a second, and the media, volume, and power keys return the scancodes
+of their PS/2 counterparts.
+
+Keyboards return data in a way identical to @code{ps2keyboard}. Mice and USB
+tablets, when requested to read a data packet, instead of returning the
+data as @code{ps2mouse} would, they instead return this structure:
+
+@example c
+struct mouse_data @{
+   int x_variation;
+   int y_variation;
+   int z_variation;
+   bool is_left_click;
+   bool is_right_click;
+   bool is_middle_clock;
+   bool is_4th_click;
+   bool is_5th_click;
+   bool is_absolute;
+   uint32_t x_position; // only meaningful when is_absolute /= 0
+   uint32_t y_position; // only meaningful when is_absolute /= 0
+@};
+@end example
+
+To launch qemu with a USB keyboard, mouse, and tablet, use something like:
+
+@example sh
+qemu-system-x86_64 -device qemu-xhci -device usb-kbd -device usb-mouse -device usb-tablet
 @end example
 
 @subsection dsp[0..x]/mixer[0..x]

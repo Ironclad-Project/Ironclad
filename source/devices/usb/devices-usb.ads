@@ -23,6 +23,10 @@ package Devices.USB with SPARK_Mode => Off is
    --  to be set up, and register them.
    procedure Init (Success : out Boolean);
 
+   --  Poll the controllers for the input of keyboards and mice, which
+   --  nothing else polls them for.
+   procedure Poll_Input;
+
 private
 
    type Controller is record
@@ -43,7 +47,8 @@ private
    --  where a registered one was is taken as it, see Get_Location.
    Is_Booting : Boolean := True with Volatile;
 
-   --  Poll a controller, taking its mutex.
+   --  Poll every controller, or one, taking their mutexes.
+   procedure Poll_All;
    procedure Poll (Ctrl : Controller_Acc);
 
    --  Find the controller of a struct tendril_device.

@@ -26,6 +26,7 @@ with Memory.Physical;
 with Messages;
 with Scheduler;
 with Time; use Time;
+with Devices.USB.HID;
 with Devices.USB.Storage;
 
 package body Devices.USB with SPARK_Mode => Off is
@@ -66,6 +67,7 @@ package body Devices.USB with SPARK_Mode => Off is
    begin
       Success := True;
 
+      HID.Register_Driver;
       Storage.Register_Driver;
 
       for K of Kinds loop
@@ -88,11 +90,29 @@ package body Devices.USB with SPARK_Mode => Off is
       Wait_For_Boot_Devices;
       Is_Booting := False;
 
-      Storage.Init (Success);
+      HID.Init (Success);
+      if Success then
+         Storage.Init (Success);
+      end if;
    exception
       when Constraint_Error =>
          Success := False;
    end Init;
+
+   procedure Poll_Input is
+   begin
+      Poll_All;
+      HID.Put_Repeats;
+   end Poll_Input;
+
+   procedure Poll_All is
+   begin
+      for C of Controllers loop
+         if C /= null then
+            Poll (C);
+         end if;
+      end loop;
+   end Poll_All;
 
    procedure Poll (Ctrl : Controller_Acc) is
       Discard : Unsigned_64;
