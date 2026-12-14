@@ -55,6 +55,16 @@ SECTIONS
 
     . = ALIGN(CONSTANT(MAXPAGESIZE));
 
+    /* The GOT, which some code loads addresses from, and some linkers always
+       create. */
+    .got : {
+        *(.got)
+    } :data
+
+    .got.plt : {
+        *(.got.plt)
+    } :data
+
     .data : {
         *(.data .data.*)
     } :data
@@ -67,7 +77,5 @@ SECTIONS
     /DISCARD/ : {
         *(.eh_frame*)
         *(.note .note.*)
-        /* Nothing in the kernel needs a GOT, but some linkers create one. */
-        *(.got .got.*)
     }
 }
