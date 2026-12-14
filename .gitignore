@@ -42,6 +42,7 @@
 /rts.cgpr
 /target.atp
 /rtsdir
+/autoconf-toolchain-helper
 /freestanding-c-hdrs
 /freestanding-lgrt
 /uacpi
