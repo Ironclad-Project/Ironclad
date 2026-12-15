@@ -14,17 +14,13 @@
 --  You should have received a copy of the GNU General Public License
 --  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-project RTS is
-   type Arch_Name is (
-      "riscv64-limine",
-      "x86_64-limine"
-   );
+with "common.gpr";
 
+project RTS is
    type Proving_State is ("false", "true");
 
-   Arch : Arch_Name := "@host_cpu@-@PLATFORM@";
    Proving : Proving_State := external ("IRONCLAD_PROVING", "false");
-   Ada_Flags        := "@ADAFLAGS@";
+   Ada_Flags := "@ADAFLAGS@";
 
    for Source_Dirs use ("@BUILDDIR@/rtsdir/adainclude");
    for Object_Dir use "@BUILDDIR@/rtsdir/adalib";
@@ -47,51 +43,7 @@ project RTS is
    end Builder;
 
    package Compiler is
-      Base_Ada_Switches := Split (Ada_Flags, " ") & (
-         "-Wall",
-         "-Wextra",
-         "@WERROR_FLAG@",
-         "-gnaty",
-         "-gnatg",
-         "-nostdinc",
-         "-fno-exceptions",
-         "-fno-asynchronous-unwind-tables",
-         "-fno-unwind-tables",
-         "-fno-stack-protector",
-         "-fno-stack-check",
-         "-fno-stack-clash-protection",
-         "-fno-PIC",
-         "-ffunction-sections",
-         "-fdata-sections",
-         "-ffile-prefix-map=" & "@SRCDIR@" & "=.",
-         "-ffile-prefix-map=" & "@BUILDDIR@" & "=.",
-         "-gno-record-gcc-switches"
-      );
-
-      case Arch is
-         when "riscv64-limine" =>
-            --  Unlike on x86_64, control-flow protection is not used, and a
-            --  toolchain enabling it by default would reject the -march below.
-            --  Many cores trap unaligned accesses for the firmware to emulate,
-            --  so the compiler is kept from making them.
-            Base_Ada_Switches := Base_Ada_Switches & (
-               "-fcf-protection=none",
-               "-march=rv64imac_zicsr_zifencei",
-               "-mabi=lp64",
-               "-mcmodel=medlow",
-               "-mstrict-align"
-            );
-         when "x86_64-limine" =>
-            Base_Ada_Switches := Base_Ada_Switches & (
-               "-fcf-protection",
-               "-m64",
-               "-march=x86-64",
-               "-mgeneral-regs-only",
-               "-mno-red-zone",
-               "-mcmodel=kernel"
-            );
-      end case;
-
-      for Switches ("Ada") use Base_Ada_Switches;
+      for Switches ("Ada") use
+        Split (Ada_Flags, " ") & Common.Compiler_Flags & ("-gnaty", "-gnatg");
    end Compiler;
 end RTS;
