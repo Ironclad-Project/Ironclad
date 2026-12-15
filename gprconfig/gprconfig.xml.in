@@ -4,22 +4,13 @@
 <gprconfig>
   <configuration>
     <config>
-   for Archive_Builder use ("@AR@", "cr");
-   for Archive_Builder_Append_Option use ("q");
-   for Archive_Suffix use ".a";
-
-   for Symbolic_Link_Supported use "true";
-   for Library_Major_Minor_Id_Supported use "true";
-
-   for Library_Builder use "@GPRLIB@";
-   for Library_Support use "full";
-   for Shared_Library_Prefix use "lib";
-   for Shared_Library_Suffix use ".so";
-   for Shared_Library_Minimum_Switches use ("-shared");
-   for Library_Version_Switches use ("-Wl,-soname,");
-   for Library_Auto_Init_Supported use "true";
-
-   for Library_Encapsulated_Supported use "true";
+   --  The archives that gprbuild links mains with are linker scripts that
+   --  name their objects, so that no archiver is needed.
+   for Archive_Builder use
+     ("sh", "@SRCDIR@/gprconfig/input-script.sh", "create");
+   for Archive_Builder_Append_Option use
+     ("@SRCDIR@/gprconfig/input-script.sh", "append");
+   for Archive_Suffix use ".ld";
 
    for Inherit_Source_Path ("Asm_Cpp") use ("Asm");
    for Default_Language use "Ada";

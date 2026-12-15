@@ -104,7 +104,7 @@ all: $(OUTPUT) info
 
 # gprbuild runs gprconfig on its own, but always the one sitting next to its
 # own executable, so the configuration projects are generated here instead.
-rtsdir/adalib/libgnat.a: GNUmakefile $(RTSFILES)
+rtsdir/adalib/system.ali: GNUmakefile $(RTSFILES)
 	rm -rf rtsdir
 	$(MKDIR_P) rtsdir/adalib
 	$(MKDIR_P) rtsdir/adainclude
@@ -122,7 +122,7 @@ rtsdir/adalib/libgnat.a: GNUmakefile $(RTSFILES)
 # only do along with the configuration, so force it to when that changes. It
 # does not relink when only a file it does not compile changes either, such as
 # the linker script, so remove the kernel first.
-$(OUTPUT): GNUmakefile rtsdir/adalib/libgnat.a $(ADAFILES) $(DEPSFILES)
+$(OUTPUT): GNUmakefile rtsdir/adalib/system.ali $(ADAFILES) $(DEPSFILES)
 	rm -f $@
 	$(GPRCONFIG) --batch -o gpr/ironclad.cgpr \
 		--target=$(GPRBUILD_TARGET) --db- --db ./gprconfig \
@@ -156,33 +156,33 @@ check: check-rts check-kernel
 
 # Target properties of $(CC), as gnatprove analyzes with its own compiler. The
 # probe uses our runtime, as bare metal toolchains come without a default one.
-target.atp: GNUmakefile rtsdir/adalib/libgnat.a
+target.atp: GNUmakefile rtsdir/adalib/system.ali
 	echo 'package Target_Probe is end Target_Probe;' >target_probe.ads
 	$(CC) -c --RTS=./rtsdir -gnatet=target.atp target_probe.ads
 	rm -f target_probe.ads target_probe.ali target_probe.o
 
 .PHONY: check-rts
-check-rts: rtsdir/adalib/libgnat.a target.atp
+check-rts: rtsdir/adalib/system.ali target.atp
 	$(GNATPROVE) -P gpr/rts.gpr --target=$(GPRBUILD_TARGET) \
 		-XIRONCLAD_PROVING=true \
 		--RTS=$(RTS_PATH) -U --level=4 --mode=all --counterexamples=on \
 		-j$(PARALLELISM)
 
 .PHONY: check-rts-stone
-check-rts-stone: rtsdir/adalib/libgnat.a target.atp
+check-rts-stone: rtsdir/adalib/system.ali target.atp
 	$(GNATPROVE) -P gpr/rts.gpr --target=$(GPRBUILD_TARGET) \
 		-XIRONCLAD_PROVING=true \
 		--RTS=$(RTS_PATH) -U --level=4 --mode=stone -j$(PARALLELISM)
 
 .PHONY: check-kernel
-check-kernel: rtsdir/adalib/libgnat.a target.atp
+check-kernel: rtsdir/adalib/system.ali target.atp
 	$(GNATPROVE) -P gpr/ironclad.gpr --target=$(GPRBUILD_TARGET) \
 		-XIRONCLAD_PROVING=true \
 		--RTS=$(RTS_PATH) -U --level=4 --mode=all --counterexamples=on \
 		-j$(PARALLELISM)
 
 .PHONY: check-kernel-stone
-check-kernel-stone: rtsdir/adalib/libgnat.a target.atp
+check-kernel-stone: rtsdir/adalib/system.ali target.atp
 	$(GNATPROVE) -P gpr/ironclad.gpr --target=$(GPRBUILD_TARGET) \
 		-XIRONCLAD_PROVING=true \
 		--RTS=$(RTS_PATH) -U --level=4 --mode=stone -j$(PARALLELISM)

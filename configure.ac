@@ -95,8 +95,6 @@ AC_CHECK_PROG([FIND_FOUND], [find], [yes])
 AS_IF([test "x$FIND_FOUND" != "xyes"],
     [AC_MSG_ERROR([find not found, please install find before configuring])])
 
-AC_ARG_VAR([AR], [archiver command])
-TCH_GET_PROG([AR], [gcc-ar], [tool])
 AC_ARG_VAR([CC], [C compiler command])
 TCH_GET_PROG([CC], [gcc], [tool])
 
@@ -162,7 +160,6 @@ AC_ARG_VAR([GNATPROVE], [gnatprove command])
 TCH_GET_PROG([GNATPROVE], [gnatprove], [], [no-err])
 
 GET_TOOL_FROM_GPRBUILD([GPRBIND], [gprbind])
-GET_TOOL_FROM_GPRBUILD([GPRLIB], [gprlib])
 ###############################################################################
 # Finalize the settings and output the files.
 AC_PREFIX_DEFAULT([/usr/local])

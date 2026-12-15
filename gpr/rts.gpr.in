@@ -14,7 +14,7 @@
 --  You should have received a copy of the GNU General Public License
 --  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-library project RTS is
+project RTS is
    type Arch_Name is (
       "riscv64-limine",
       "x86_64-limine"
@@ -27,10 +27,7 @@ library project RTS is
    Ada_Flags        := "@ADAFLAGS@";
 
    for Source_Dirs use ("@BUILDDIR@/rtsdir/adainclude");
-   for Object_Dir use "@BUILDDIR@/rtsdir/obj";
-   for Library_Dir use "@BUILDDIR@/rtsdir/adalib";
-   for Library_Kind use "static";
-   for Library_Name use "gnat";
+   for Object_Dir use "@BUILDDIR@/rtsdir/adalib";
    for Languages use ("Ada");
    for Create_Missing_Dirs use "True";
 

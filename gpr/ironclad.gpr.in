@@ -236,11 +236,7 @@ project Ironclad is
             null;
       end case;
 
-      --  The flags come before the objects, as LDFLAGS conventionally do. The
-      --  kernel needs its runtime and the runtime needs freestanding-lgrt,
-      --  which is part of the kernel, so search their archives as a group.
-      for Leading_Switches ("Ada") use
-        Base_Link_Switches & ("-Wl,--start-group");
-      for Switches ("Ada") use ("@BUILDDIR@/rtsdir/adalib/libgnat.a", "-Wl,--end-group");
+      --  The flags come before the objects, as LDFLAGS conventionally do.
+      for Leading_Switches ("Ada") use Base_Link_Switches;
    end Linker;
 end Ironclad;
