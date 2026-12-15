@@ -18,7 +18,7 @@ ironclad_gpr_flags() {
     ' "$srcdir/ironclad.gpr.in"
 }
 
-# Those flags, and of them, those that pick the architecture.
+# Those flags, and the ones among them that pick the architecture.
 ironclad_cflags="$(ironclad_gpr_flags Common_Compiler_Flags)"
 ironclad_ldflags="$(ironclad_gpr_flags Base_Link_Switches)"
 ironclad_arch_flags=""
@@ -51,8 +51,8 @@ LD_HAS_NO_RELAX_GP="false"
 TCH_FLAGS([KERNEL], [Ironclad], [$host_cpu], [$host_cpu-unknown-none-elf], [$ironclad_macro],
     [$ironclad_arch_flags], [$ironclad_cflags], [$ironclad_ldflags], [
     TCH_LINKER([KERNEL], [$ironclad_lld])
-    # Check if the linker supports -no-pie, as GNU ld before 2.37 either rejects
-    # it or takes it for -n -o -pie. The linker is told as well, as the
+    # Check if the linker supports -no-pie, as GNU ld before 2.37 either
+    # rejects it or takes it for -n -o -pie. The linker is told as well, as the
     # compiler does not always pass it on.
     TCH_LINKER_HAS_FLAG([KERNEL], [-no-pie], [LD_HAS_NO_PIE="false"])
     # Keep linker relaxation away from gp, which nothing sets up, with the flag

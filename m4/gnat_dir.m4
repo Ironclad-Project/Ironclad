@@ -1,5 +1,5 @@
 # GNAT_DIR
-# Sets CC_DIR to the directory of CC where a GNAT lives there, or else to
+# Sets CC_DIR to the directory of CC if a GNAT lives there, or else to
 # nothing.
 AC_DEFUN([GNAT_DIR], [
 # gprconfig searches PATH for the toolchain, which may not be the one CC points
