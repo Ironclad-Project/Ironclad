@@ -15,7 +15,7 @@ ironclad_gpr_flags() {
         $[0] ~ "^ *" name " := " { flags = 1; next }
         /\);/ { flags = 0 }
         flags && !other && /^ *"-/ && !/@/ { gsub(/[[" ]]/, ""); sub(/,$/, ""); print }
-    ' "$srcdir/ironclad.gpr.in"
+    ' "$srcdir/gpr/ironclad.gpr.in"
 }
 
 # Those flags, and the ones among them that pick the architecture.

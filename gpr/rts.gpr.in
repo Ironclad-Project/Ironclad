@@ -26,9 +26,9 @@ library project RTS is
    Proving : Proving_State := external ("IRONCLAD_PROVING", "false");
    Ada_Flags        := "@ADAFLAGS@";
 
-   for Source_Dirs use ("rtsdir/adainclude");
-   for Object_Dir use "rtsdir/obj";
-   for Library_Dir use "rtsdir/adalib";
+   for Source_Dirs use ("@BUILDDIR@/rtsdir/adainclude");
+   for Object_Dir use "@BUILDDIR@/rtsdir/obj";
+   for Library_Dir use "@BUILDDIR@/rtsdir/adalib";
    for Library_Kind use "static";
    for Library_Name use "gnat";
    for Languages use ("Ada");

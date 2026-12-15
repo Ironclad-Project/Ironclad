@@ -10,8 +10,7 @@ on:
       - 'm4/**'
       - 'gprconfig/**'
       - 'GNUmakefile.in'
-      - 'ironclad.gpr.in'
-      - 'rts.gpr.in'
+      - 'gpr/**'
       - 'version.sh'
       - '.forgejo/**'
   pull_request:
@@ -23,8 +22,7 @@ on:
       - 'm4/**'
       - 'gprconfig/**'
       - 'GNUmakefile.in'
-      - 'ironclad.gpr.in'
-      - 'rts.gpr.in'
+      - 'gpr/**'
       - 'version.sh'
       - '.forgejo/**'
 

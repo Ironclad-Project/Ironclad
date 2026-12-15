@@ -75,8 +75,8 @@ project Ironclad is
    end case;
 
    for Source_Dirs use Common_Source_Dirs;
-   for Object_Dir use "obj";
-   for Exec_Dir use ".";
+   for Object_Dir use "@BUILDDIR@/obj";
+   for Exec_Dir use "@BUILDDIR@";
    for Main use ("main.adb");
    for Languages use ("Ada", "C", "Asm_Cpp");
    for Create_Missing_Dirs use "True";
@@ -241,6 +241,6 @@ project Ironclad is
       --  which is part of the kernel, so search their archives as a group.
       for Leading_Switches ("Ada") use
         Base_Link_Switches & ("-Wl,--start-group");
-      for Switches ("Ada") use ("rtsdir/adalib/libgnat.a", "-Wl,--end-group");
+      for Switches ("Ada") use ("@BUILDDIR@/rtsdir/adalib/libgnat.a", "-Wl,--end-group");
    end Linker;
 end Ironclad;
