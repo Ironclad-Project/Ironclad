@@ -95,8 +95,6 @@ AC_CHECK_PROG([FIND_FOUND], [find], [yes])
 AS_IF([test "x$FIND_FOUND" != "xyes"],
     [AC_MSG_ERROR([find not found, please install find before configuring])])
 
-TCH_PROG_GNU_MAKE([3.81])
-
 AC_ARG_VAR([AR], [archiver command])
 TCH_GET_PROG([AR], [gcc-ar], [tool])
 AC_ARG_VAR([CC], [C compiler command])
