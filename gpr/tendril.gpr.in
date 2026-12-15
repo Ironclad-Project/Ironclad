@@ -1,0 +1,18 @@
+--  Tendril, built into the kernel.
+
+with "common.gpr";
+
+project Tendril is
+   for Source_Dirs use (
+      "@SRCDIR@/tendril/src/class",
+      "@SRCDIR@/tendril/src/core",
+      "@SRCDIR@/tendril/src/hcd"
+   );
+   for Object_Dir use "@BUILDDIR@/obj/tendril";
+   for Languages use ("C");
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("C") use Common.C_Switches;
+   end Compiler;
+end Tendril;

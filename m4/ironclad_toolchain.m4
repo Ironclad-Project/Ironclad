@@ -1,33 +1,33 @@
 # IRONCLAD_TOOLCHAIN
 # Checks the toolchain that builds Ironclad for the architecture and platform,
-# with the flags that ironclad.gpr.in builds and links with, and sets
+# with the flags that its project files build and link with, and sets
 # LD_HAS_NO_PIE and LD_HAS_NO_RELAX_GP to whether the linker takes those
 # flags. Where Ironclad has to be built without linker relaxation, the flags
 # for that are added to CFLAGS, ADAFLAGS, and ASFLAGS.
 AC_DEFUN([IRONCLAD_TOOLCHAIN], [
-# Print the flags that the project file adds to the given variable of its own
-# for the architecture and platform, less those that are filled in or depend
-# on this script.
+# Print the flags that a project file, the first argument, gives the variable
+# named by the second for the architecture and platform, less those that
+# configure fills in.
 ironclad_gpr_flags() {
-    $AWK -v arch="$host_cpu-$PLATFORM" -v name="$[1]" '
+    $AWK -v arch="$host_cpu-$PLATFORM" -v name="$[2]" '
         /^ *when / { other = $[0] !~ "\"" arch "\"" }
         /end case/ { other = 0 }
         $[0] ~ "^ *" name " := " { flags = 1; next }
         /\);/ { flags = 0 }
         flags && !other && /^ *"-/ && !/@/ { gsub(/[[" ]]/, ""); sub(/,$/, ""); print }
-    ' "$srcdir/gpr/ironclad.gpr.in"
+    ' "$srcdir/gpr/$[1]"
 }
 
 # Those flags, and the ones among them that pick the architecture.
-ironclad_cflags="$(ironclad_gpr_flags Common_Compiler_Flags)"
-ironclad_ldflags="$(ironclad_gpr_flags Base_Link_Switches)"
+ironclad_cflags="$(ironclad_gpr_flags common.gpr.in Compiler_Flags)"
+ironclad_ldflags="$(ironclad_gpr_flags ironclad.gpr.in Base_Link_Switches)"
 ironclad_arch_flags=""
 for ironclad_flag in $ironclad_cflags; do
     AS_CASE([$ironclad_flag], [-m64|-march=*|-mabi=*|-fcf-protection*],
         [ironclad_arch_flags="$ironclad_arch_flags $ironclad_flag"])
 done
 AS_IF([test -z "$ironclad_arch_flags" || test -z "$ironclad_ldflags"],
-    [AC_MSG_ERROR([could not take the flags from ironclad.gpr.in])])
+    [AC_MSG_ERROR([could not take the flags from the project files])])
 
 TCH_TOOLCHAIN([CC], [CFLAGS], [], [LDFLAGS],
     [pick the architecture with --host, and a compiler for it with CC], [STRIP], [ELF])

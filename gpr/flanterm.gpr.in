@@ -1,0 +1,17 @@
+--  Flanterm, built into the kernel.
+
+with "common.gpr";
+
+project Flanterm is
+   for Source_Dirs use (
+      "@SRCDIR@/flanterm/src",
+      "@SRCDIR@/flanterm/src/flanterm_backends"
+   );
+   for Object_Dir use "@BUILDDIR@/obj/flanterm";
+   for Languages use ("C");
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      for Default_Switches ("C") use Common.C_Switches;
+   end Compiler;
+end Flanterm;

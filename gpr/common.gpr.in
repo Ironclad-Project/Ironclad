@@ -1,0 +1,75 @@
+--  The architecture and the flags that Ironclad's projects share.
+
+abstract project Common is
+   type Arch_Name is (
+      "riscv64-limine",
+      "x86_64-limine"
+   );
+
+   Arch : Arch_Name := "@host_cpu@-@PLATFORM@";
+   C_Flags            := "@CFLAGS@";
+   Preprocessor_Flags := "@CPPFLAGS@";
+
+   Compiler_Flags := (
+      "-Wall",
+      "-Wextra",
+      "@WERROR_FLAG@",
+      "-nostdinc",
+      "-fno-exceptions",
+      "-fno-asynchronous-unwind-tables",
+      "-fno-unwind-tables",
+      "-fno-stack-protector",
+      "-fno-stack-check",
+      "-fno-stack-clash-protection",
+      "-fno-PIC",
+      "-ffunction-sections",
+      "-fdata-sections",
+      "-ffile-prefix-map=" & "@SRCDIR@" & "=.",
+      "-ffile-prefix-map=" & "@BUILDDIR@" & "=.",
+      "-gno-record-gcc-switches"
+   );
+
+   case Arch is
+      when "riscv64-limine" =>
+         --  Unlike on x86_64, control-flow protection is not used, and a
+         --  toolchain enabling it by default would reject the -march below.
+         --  Many cores trap unaligned accesses for the firmware to emulate,
+         --  so the compiler is kept from making them.
+         Compiler_Flags := Compiler_Flags & (
+            "-fcf-protection=none",
+            "-march=rv64imac_zicsr_zifencei",
+            "-mabi=lp64",
+            "-mcmodel=medlow",
+            "-mstrict-align"
+         );
+      when "x86_64-limine" =>
+         Compiler_Flags := Compiler_Flags & (
+            "-fcf-protection",
+            "-m64",
+            "-march=x86-64",
+            "-mgeneral-regs-only",
+            "-mno-red-zone",
+            "-mcmodel=kernel"
+         );
+   end case;
+
+   C_Switches := Split (C_Flags, " ") & Compiler_Flags & (
+      "-std=gnu11",
+      "-ffreestanding",
+      "-fno-builtin",
+      "-fno-common",
+      "-fno-strict-aliasing",
+      "-I@SRCDIR@/uacpi/include",
+      "-I@SRCDIR@/tendril/include",
+      "-isystem@SRCDIR@/freestanding-c-hdrs/include"
+   ) & Split (Preprocessor_Flags, " ");
+
+   --  UHCI controllers are only reached through port I/O, which riscv64
+   --  does not have.
+   case Arch is
+      when "riscv64-limine" =>
+         C_Switches := C_Switches & ("-DTENDRIL_NO_UHCI");
+      when "x86_64-limine" =>
+         null;
+   end case;
+end Common;

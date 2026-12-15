@@ -1,0 +1,16 @@
+--  freestanding-lgrt, the compiler runtime, built into the kernel.
+
+with "common.gpr";
+
+project Freestanding_Lgrt is
+   for Source_Dirs use ("@SRCDIR@/freestanding-lgrt/src");
+   for Object_Dir use "@BUILDDIR@/obj/freestanding-lgrt";
+   for Languages use ("C");
+   for Create_Missing_Dirs use "True";
+
+   package Compiler is
+      --  The compiler runtime has to survive as real object code, as the
+      --  calls to it are generated after LTO has already chosen what to keep.
+      for Default_Switches ("C") use Common.C_Switches & ("-fno-lto");
+   end Compiler;
+end Freestanding_Lgrt;

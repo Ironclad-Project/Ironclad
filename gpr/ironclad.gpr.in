@@ -14,24 +14,22 @@
 --  You should have received a copy of the GNU General Public License
 --  along with this program.  If not, see <http://www.gnu.org/licenses/>.
 
-project Ironclad is
-   type Arch_Name is (
-      "riscv64-limine",
-      "x86_64-limine"
-   );
+with "common.gpr";
+with "flanterm.gpr";
+with "freestanding_lgrt.gpr";
+with "tendril.gpr";
+with "uacpi.gpr";
 
+project Ironclad is
    type Proving_State is ("false", "true");
    type Linker_No_PIE_State is ("false", "true");
    type Linker_No_Relax_GP_State is ("false", "true");
 
-   Arch : Arch_Name := "@host_cpu@-@PLATFORM@";
    Proving : Proving_State := external ("IRONCLAD_PROVING", "false");
    Linker_No_PIE : Linker_No_PIE_State := "@LD_HAS_NO_PIE@";
    Linker_No_Relax_GP : Linker_No_Relax_GP_State := "@LD_HAS_NO_RELAX_GP@";
    Ada_Flags          := "@ADAFLAGS@";
-   C_Flags            := "@CFLAGS@";
    Asm_Flags          := "@ASFLAGS@";
-   Preprocessor_Flags := "@CPPFLAGS@";
    Linker_Flags       := "@LDFLAGS@";
 
    Common_Source_Dirs := (
@@ -47,30 +45,20 @@ project Ironclad is
       "@SRCDIR@/source/userland",
       "@SRCDIR@/source/vfs",
       "@SRCDIR@/source/virtualization",
-      "@SRCDIR@/source",
-      "@SRCDIR@/freestanding-lgrt/src",
-      "@SRCDIR@/tendril/src/class",
-      "@SRCDIR@/tendril/src/core",
-      "@SRCDIR@/tendril/src/hcd"
+      "@SRCDIR@/source"
    );
 
-   case Arch is
+   case Common.Arch is
       when "riscv64-limine" =>
          Common_Source_Dirs := Common_Source_Dirs & (
             "@SRCDIR@/source/arch/riscv64-limine/devices",
-            "@SRCDIR@/source/arch/riscv64-limine",
-            "@SRCDIR@/uacpi/source",
-            "@SRCDIR@/flanterm/src",
-            "@SRCDIR@/flanterm/src/flanterm_backends"
+            "@SRCDIR@/source/arch/riscv64-limine"
          );
       when "x86_64-limine" =>
          Common_Source_Dirs := Common_Source_Dirs & (
             "@SRCDIR@/source/arch/x86_64-limine/devices",
             "@SRCDIR@/source/arch/x86_64-limine/virtualization",
-            "@SRCDIR@/source/arch/x86_64-limine",
-            "@SRCDIR@/uacpi/source",
-            "@SRCDIR@/flanterm/src",
-            "@SRCDIR@/flanterm/src/flanterm_backends"
+            "@SRCDIR@/source/arch/x86_64-limine"
          );
    end case;
 
@@ -96,100 +84,35 @@ project Ironclad is
       end case;
    end Builder;
 
-   Common_Compiler_Flags := (
-      "-Wall",
-      "-Wextra",
-      "@WERROR_FLAG@",
-      "-nostdinc",
-      "-fno-exceptions",
-      "-fno-asynchronous-unwind-tables",
-      "-fno-unwind-tables",
-      "-fno-stack-protector",
-      "-fno-stack-check",
-      "-fno-stack-clash-protection",
-      "-fno-PIC",
-      "-ffunction-sections",
-      "-fdata-sections",
-      "-ffile-prefix-map=" & "@SRCDIR@" & "=.",
-      "-ffile-prefix-map=" & "@BUILDDIR@" & "=.",
-      "-gno-record-gcc-switches"
-   );
-
-   case Arch is
-      when "riscv64-limine" =>
-         --  Unlike on x86_64, control-flow protection is not used, and a
-         --  toolchain enabling it by default would reject the -march below.
-         --  Many cores trap unaligned accesses for the firmware to emulate,
-         --  so the compiler is kept from making them.
-         Common_Compiler_Flags := Common_Compiler_Flags & (
-            "-fcf-protection=none",
-            "-march=rv64imac_zicsr_zifencei",
-            "-mabi=lp64",
-            "-mcmodel=medlow",
-            "-mstrict-align"
-         );
-      when "x86_64-limine" =>
-         Common_Compiler_Flags := Common_Compiler_Flags & (
-            "-fcf-protection",
-            "-m64",
-            "-march=x86-64",
-            "-mgeneral-regs-only",
-            "-mno-red-zone",
-            "-mcmodel=kernel"
-         );
-   end case;
-
    package Compiler is
-      Base_Ada_Switches := Split (Ada_Flags, " ") & Common_Compiler_Flags & (
+      Base_Ada_Switches := Split (Ada_Flags, " ") & Common.Compiler_Flags & (
          "-gnaty",
          "-gnateDIroncladName=""" & "@PACKAGE_NAME@"      & """",
          "-gnateDVersion="""      & "@PACKAGE_VERSION@"   & """",
          "-gnateDBugSite="""      & "@PACKAGE_BUGREPORT@" & """",
          "-gnateDArchitecture=""" & "@host_cpu@"          & """",
          "-gnateDPlatform="""     & "@PLATFORM@"          & """",
-         "-gnateDArchName="""     & Arch                  & """"
+         "-gnateDArchName="""     & Common.Arch           & """"
       );
-      Base_C_Switches := Split (C_Flags, " ") & Common_Compiler_Flags & (
-         "-std=gnu11",
-         "-ffreestanding",
-         "-fno-builtin",
-         "-fno-common",
-         "-fno-strict-aliasing",
-         "-I@SRCDIR@/uacpi/include",
-         "-I@SRCDIR@/tendril/include",
-         "-isystem@SRCDIR@/freestanding-c-hdrs/include"
-      ) & Split (Preprocessor_Flags, " ");
-
-      --  UHCI controllers are only reached through port I/O, which riscv64
-      --  does not have.
-      case Arch is
-         when "riscv64-limine" =>
-            Base_C_Switches := Base_C_Switches & ("-DTENDRIL_NO_UHCI");
-         when "x86_64-limine" =>
-            null;
-      end case;
-
       --  GCC before 13 passes the prefix maps on to the assembler only in
       --  this form.
-      Base_Asm_Switches := Split (Asm_Flags, " ") & Common_Compiler_Flags & (
+      Base_Asm_Switches := Split (Asm_Flags, " ") & Common.Compiler_Flags & (
          "-fdebug-prefix-map=" & "@SRCDIR@" & "=.",
          "-fdebug-prefix-map=" & "@BUILDDIR@" & "=.",
          "-isystem@SRCDIR@/freestanding-c-hdrs/include"
-      ) & Split (Preprocessor_Flags, " ");
+      ) & Split (Common.Preprocessor_Flags, " ");
 
       for Default_Switches ("Ada") use Base_Ada_Switches;
-      for Default_Switches ("C") use Base_C_Switches;
+      for Default_Switches ("C") use Common.C_Switches;
       for Default_Switches ("Asm_Cpp") use Base_Asm_Switches;
 
-      --  The compiler runtime has to survive as real object code, as the calls
-      --  to it are generated after LTO has already chosen what to keep.
-      for Switches ("freestanding-lgrt.c") use Base_C_Switches & ("-fno-lto");
       for Local_Configuration_Pragmas use "@SRCDIR@/source/pragmas.adc";
    end Compiler;
 
    package Linker is
       --  Link with the C flags too, as some, such as -flto, act on the link.
-      Base_Link_Switches := Split (C_Flags, " ") & Common_Compiler_Flags;
+      Base_Link_Switches :=
+        Split (Common.C_Flags, " ") & Common.Compiler_Flags;
 
       --  Always ask for a build ID, naming its style, as compilers and
       --  linkers differ on both. Comes before LDFLAGS, which can override it.
@@ -203,10 +126,10 @@ project Ironclad is
          "-Wl,-z,max-page-size=0x1000",
          "-Wl,-z,noexecstack",
          "-Wl,--gc-sections",
-         "-Wl,-T,@SRCDIR@/source/arch/" & Arch & "/linker.ld"
+         "-Wl,-T,@SRCDIR@/source/arch/" & Common.Arch & "/linker.ld"
       );
 
-      case Arch is
+      case Common.Arch is
          when "riscv64-limine" =>
             Base_Link_Switches := Base_Link_Switches & (
                "-Wl,-m,elf64lriscv"

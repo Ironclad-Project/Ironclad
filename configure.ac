@@ -163,6 +163,7 @@ GET_TOOL_FROM_GPRBUILD([GPRBIND], [gprbind])
 ###############################################################################
 # Finalize the settings and output the files.
 AC_PREFIX_DEFAULT([/usr/local])
-AC_CONFIG_FILES([GNUmakefile gpr/ironclad.gpr gpr/rts.gpr gprconfig/compilers.xml
+AC_CONFIG_FILES([GNUmakefile gpr/ironclad.gpr gpr/rts.gpr gpr/common.gpr gpr/flanterm.gpr
+    gpr/freestanding_lgrt.gpr gpr/tendril.gpr gpr/uacpi.gpr gprconfig/compilers.xml
     gprconfig/gprconfig.xml])
 AC_OUTPUT
