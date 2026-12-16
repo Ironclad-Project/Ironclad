@@ -42,7 +42,18 @@ jobs:
       - name: Checkout code
         uses: https://code.forgejo.org/actions/checkout@v6
 
+      - name: Restore toolchain cache
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            gprbuild-tool
+            gnat-tool
+            gnatprove-tool
+          key: toolchain-v1-${{ matrix.target_arch }}-gprbuild-26.0.0-1-gnat-16.1.0-1-gnatprove-16.1.0-1
+
       - name: Install project dependencies
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
         run: |
           wget https://github.com/alire-project/GNAT-FSF-builds/releases/download/gprbuild-26.0.0-1/gprbuild-x86_64-linux-26.0.0-1.tar.gz
           echo 'bd15fadcb457e9f8abbf1489d867878bc5a4ee4c6c923f72ab12986cd02f9b379045eeb4bfa05b119c2da2ff303f79ec519f567fc5b0c0f761fefc52085f0782  gprbuild-x86_64-linux-26.0.0-1.tar.gz' | sha512sum -c
