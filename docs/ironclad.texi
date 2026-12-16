@@ -145,7 +145,6 @@ Syscalls
 * mknod::                   Create several kinds of files.
 * truncate::                Truncate the contents of a file to an offset.
 * bind::                    Bind sockets to locations.
-* mkdir::                   Create directories.
 * symlink::                 Create symbolic links.
 * connect::                 Connect a socket.
 * openpty::                 Create pseudoterminals.
@@ -236,6 +235,7 @@ Syscalls
 Open Sound System (OSS) Support
 
 * How OSS works::                 API basics and mission.
+* OSS device control requests::    What each of the device control requests does.
 
 Networking
 
@@ -1317,7 +1317,10 @@ The passed value was not big enough.
 The passed argument and environment lists are too long.
 
 @item EACCES (1002)
-The passed access for a variable points to bad memory.
+Permission was denied for the requested operation.
+
+@item EAFNOSUPPORT (1005)
+The passed address family is not supported by the kernel.
 
 @item EAGAIN (1006)
 The requested resource is not available at the moment.
@@ -1354,6 +1357,10 @@ The passed value is not valid for the called syscall.
 
 @item EIO (1027)
 The requested operation failed at a device level.
+
+@item EISDIR (1029)
+An operation only for non-directories was issued for a directory, or vice
+versa.
 
 @item ELOOP (1030)
 Too many symlinks were encountered when resolving a requested path.
@@ -1405,18 +1412,24 @@ The passed argument is not a TTY.
 There is nothing where the operation was pointed, such as a mapping past the
 end of a device.
 
-@item ENOTSUPP (1060)
+@item EOPNOTSUPP (1060)
 The passed argument is valid, but does not implement the operation. Mostly
 used for sockets and other networking elements when dealing with protocols.
 
 @item EPERM (1063)
 Bad permissions.
 
+@item EPIPE (1064)
+A pipe was written to after all its readers went away.
+
 @item EPROTONOSUPPORT (1066)
 The protocol asked for is not one the address family supports.
 
 @item EPROTOTYPE (1067)
 The protocol asked does not match the datatype passed.
+
+@item EROFS (1068)
+The operation would modify a filesystem mounted read-only.
 
 @item ESPIPE (1069)
 A seek was issued to an invalid device.
@@ -2537,24 +2550,25 @@ following errno:
 @section mac_capabilities
 
 @example c
-#define MAC_CAP_SCHED     0b000000000000000001
-#define MAC_CAP_SPAWN     0b000000000000000010
-#define MAC_CAP_ENTROPY   0b000000000000000100
-#define MAC_CAP_SYS_MEM   0b000000000000001000
-#define MAC_CAP_USE_NET   0b000000000000010000
-#define MAC_CAP_SYS_NET   0b000000000000100000
-#define MAC_CAP_SYS_MNT   0b000000000001000000
-#define MAC_CAP_SYS_PWR   0b000000000010000000
-#define MAC_CAP_PTRACE    0b000000000100000000
-#define MAC_CAP_SETUID    0b000000001000000000
-#define MAC_CAP_SYS_MAC   0b000000010000000000
-#define MAC_CAP_SIGNALALL 0b000000100000000000
-#define MAC_CAP_SETGID    0b000001000000000000
-#define MAC_CAP_IPC       0b000010000000000000
-#define MAC_CAP_SYS_LOG   0b000100000000000000
-#define MAC_CAP_SYS_PCI   0b001000000000000000
-#define MAC_CAP_RAW_NET   0b010000000000000000
-#define MAC_CAP_SYS_VIRT  0b100000000000000000
+#define MAC_CAP_SCHED     0b0000000000000000001
+#define MAC_CAP_SPAWN     0b0000000000000000010
+#define MAC_CAP_ENTROPY   0b0000000000000000100
+#define MAC_CAP_SYS_MEM   0b0000000000000001000
+#define MAC_CAP_USE_NET   0b0000000000000010000
+#define MAC_CAP_SYS_NET   0b0000000000000100000
+#define MAC_CAP_SYS_MNT   0b0000000000001000000
+#define MAC_CAP_SYS_PWR   0b0000000000010000000
+#define MAC_CAP_PTRACE    0b0000000000100000000
+#define MAC_CAP_SETUID    0b0000000001000000000
+#define MAC_CAP_SYS_MAC   0b0000000010000000000
+#define MAC_CAP_CLOCK     0b0000000100000000000
+#define MAC_CAP_SIGNALALL 0b0000001000000000000
+#define MAC_CAP_SETGID    0b0000010000000000000
+#define MAC_CAP_IPC       0b0000100000000000000
+#define MAC_CAP_SYS_LOG   0b0001000000000000000
+#define MAC_CAP_SYS_PCI   0b0010000000000000000
+#define MAC_CAP_RAW_NET   0b0100000000000000000
+#define MAC_CAP_SYS_VIRT  0b1000000000000000000
 
 unsigned long get_mac_capabilities(void);
 int set_mac_capabilities(unsigned long request);
@@ -2793,9 +2807,11 @@ int mknod(int dir_fd, const char *path, int path_len, int mode, int dev);
 @end example
 
 This syscall creates files in the passed path and dir. The type is chosen by
-@code{code}, which uses the same format as @code{stat}'s mode field. The
-user ID of the file will be the effective UID of the calling process, and the
-GID will be the GID of the parent directory where the file is made.
+@code{mode}, which uses the same format as @code{stat}'s mode field, and only
+regular files and directories can be made: pass @code{S_IFREG} for a regular
+file and @code{S_IFDIR} for a directory. The user ID of the file will be the
+effective UID of the calling process, and the GID will be the GID of the parent
+directory where the file is made.
 
 The syscall returns @code{0} or @code{-1} on failure, with the following errno:
 
@@ -2864,32 +2880,6 @@ following errno:
 @code{EFAULT}: Bad memory address.
 @item
 @code{EBADF}: The passed FD is not a socket.
-@end itemize
-
-@node mkdir
-@section mkdir
-
-@example c
-int mkdir(int dir_fd, const char *path, int path_len, int mode);
-@end example
-
-This syscall creates directories in the passed path.
-
-The syscall returns @code{0} or @code{-1} on failure, with the following errno:
-
-@itemize @bullet
-@item
-@code{EFAULT}: Bad memory addresses.
-@item
-@code{EACCES}: Search permission is denied on a directory of the path, or
-write permission on the directory the directory is made in.
-@item
-@code{EINVAL}: The passed path length is way too big.
-@item
-@code{EIO}: Internal error.
-@item
-@code{EMLINK}: The directory it would be made in has as many links as it can
-have, one per subdirectory among them.
 @end itemize
 
 @node symlink
@@ -5789,9 +5779,15 @@ coordinate does not fit in the width given above.
 @chapter Open Sound System (OSS) Support
 
 Ironclad implements OSS 4, which has a specification that can be found
-@url{http://manuals.opensound.com/developer/, here}. This specification section
-will replicate it contextualized in Ironclad, which will be perfectly
-compatible, but will not cover aspects that Ironclad doesn't implement.
+@url{http://manuals.opensound.com/developer/, here}. This chapter replicates
+it contextualized in Ironclad: the interfaces are perfectly compatible, but
+only the aspects Ironclad implements are covered. The number of every request
+is documented along with its behaviour below, so that userland can be built
+against them directly.
+
+Only playback is implemented so far. Sound hardware exposes playback
+@code{dsp} devices along with their mixers; there are no capture devices yet,
+so the requests that concern capture exclusively are not served by any device.
 
 @node How OSS works
 @section How OSS works
@@ -5801,11 +5797,12 @@ POSIX calls like @code{read}, @code{write}, and @code{devctl}, over
 kernel-exposed objects in @code{/dev}, form the backbone of how OSS is used.
 
 The kernel will expose @code{/dev/dsp} and @code{/dev/mixer}, representing
-the default device for playback/recording and its mixer respectively, alongside
-individual numbered devices for every card.
+the default playback device and its mixer respectively, alongside individual
+numbered devices for every card: @code{/dev/dsp0}, @code{/dev/mixer0}, and so
+on. The unnumbered devices are aliases of the first card's numbered ones.
 
-@node Interfacing with devices
-@section Interfacing with devices
+@node OSS device control requests
+@section OSS device control requests
 
 Devices start as 8 bit unsigned mono at 8 kHz, or the closest rate supported,
 as OSS mandates, but they are not notified of being opened or closed. This is
@@ -5815,95 +5812,220 @@ is closed. This should not cause issues as devices should not be used without
 checking those first (at least by any sane app, a user piping data to
 @code{/dev/dsp} from the command line could get a nasty surprise).
 
-Devices can be used to read or write data using the @code{read} and
-@code{write} syscalls, and support a number of @code{devctl} calls, some common
-to every OSS device, some unique to the specific device, the list of these
-calls is:
+Audio data moves in and out of the devices with the @code{read} and
+@code{write} syscalls, and everything else is configured with the @ref{devctl}
+syscall, whose requests are documented below. The size of the argument of each
+request is derived by the kernel from the request itself, so the @code{nbytes}
+argument of @code{devctl} is not looked at and may always be passed as
+@code{0}.
 
-@c FIXME: Add individual documentation to each of these calls.
+Throughout the tables below, @emph{out} means the kernel writes the argument,
+@emph{in} means the caller provides it, and @emph{in-out} means the caller sets
+part of it and the kernel completes it. A request that OSS defines but that a
+device does not implement is rejected with @code{ENOTTY}, the same as an unknown
+request.
 
-@example c
-// Common calls.
-#define OSS_GETVERSION      0x80044D76
-#define SNDCTL_SYSINFO      0x84E05801
-#define SNDCTL_MIXERINFO    0xC470580A
-#define SNDCTL_CARDINFO     0xC498580B
-#define SNDCTL_AUDIOINFO    0xC49C5807
-#define SNDCTL_AUDIOINFO_EX 0xC49C580D
-#define SNDCTL_ENGINEINFO   0xC49C580C
+@subsection Common requests
 
-// Calls for DSPs.
-#define SNDCTL_DSP_BIND_CHANNEL      0xC0045041
-#define SNDCTL_DSP_CHANNELS          0xC0045006
-#define SNDCTL_DSP_COOKEDMODE        0x4004501E
-#define SNDCTL_DSP_CURRENT_IPTR      0x80905023
-#define SNDCTL_DSP_CURRENT_OPTR      0x80905024
-#define SNDCTL_DSP_GETBLKSIZE        0xC0045004
-#define SNDCTL_DSP_GETCAPS           0x8004500F
-#define SNDCTL_DSP_GETCHANNELMASK    0xC0045040
-#define SNDCTL_DSP_GET_CHNORDER      0x8008502A
-#define SNDCTL_DSP_GETERROR          0x80685019
-#define SNDCTL_DSP_GETFMTS           0x8004500B
-#define SNDCTL_DSP_GETIPEAKS         0x8100502B
-#define SNDCTL_DSP_GETIPTR           0x800C5011
-#define SNDCTL_DSP_GETISPACE         0x8010500D
-#define SNDCTL_DSP_GETODELAY         0x80045017
-#define SNDCTL_DSP_GETOPEAKS         0x8100502C
-#define SNDCTL_DSP_GETOPTR           0x800C5012
-#define SNDCTL_DSP_GETOSPACE         0x8010500C
-#define SNDCTL_DSP_GET_PLAYTGT_NAMES 0x8DC85027
-#define SNDCTL_DSP_GETPLAYVOL        0x80045018
-#define SNDCTL_DSP_GET_RECSRC_NAMES  0x8DC85025
-#define SNDCTL_DSP_GET_RECSRC        0x80045026
-#define SNDCTL_DSP_GETRECVOL         0x80045029
-#define SNDCTL_DSP_GETTRIGGER        0x80045010
-#define SNDCTL_DSP_HALT_INPUT        0x5021
-#define SNDCTL_DSP_HALT_OUTPUT       0x5022
-#define SNDCTL_DSP_HALT              0x5000
-#define SNDCTL_DSP_LOW_WATER         0x40045022
-#define SNDCTL_DSP_NONBLOCK          0x500E
-#define SNDCTL_DSP_POLICY            0x4004502D
-#define SNDCTL_DSP_POST              0x5008
-#define SNDCTL_DSP_READCTL           0xC11C501A
-#define SNDCTL_DSP_SETDUPLEX         0x5016
-#define SNDCTL_DSP_SETFMT            0xC0045005
-#define SNDCTL_DSP_SETFRAGMENT       0xC004500A
-#define SNDCTL_DSP_SET_PLAYTGT       0xC0045028
-#define SNDCTL_DSP_SETPLAYVOL        0xC0045018
-#define SNDCTL_DSP_SET_RECSRC        0xC0045026
-#define SNDCTL_DSP_SETRECVOL         0xC0045029
-#define SNDCTL_DSP_SETSYNCRO         0x5015
-#define SNDCTL_DSP_SETTRIGGER        0x40045010
-#define SNDCTL_DSP_SILENCE           0x501F
-#define SNDCTL_DSP_SKIP              0x5020
-#define SNDCTL_DSP_SPEED             0xC0045002
-#define SNDCTL_DSP_SUBDIVIDE         0xC0045009
-#define SNDCTL_DSP_SYNCGROUP         0xC048501C
-#define SNDCTL_DSP_SYNC              0x5001
-#define SNDCTL_DSP_SYNCSTART         0x4004501D
-#define SNDCTL_DSP_WRITECTL          0xC11C501B
-#define SNDCTL_DSP_PROFILE           0x40045017
-#define SNDCTL_SETSONG               0x40405902
-#define SNDCTL_DSP_STEREO            0xC0045003
+These are served by every sound device file, @code{dsp} and @code{mixer} alike.
 
-// Calls for MIDI devices.
-#define SNDCTL_MIDI_INFO     0xC074510C
-#define SNDCTL_MIDI_MTCINPUT 0xC0046D03
-#define SNDCTL_MIDI_PRETIME  0xC0046D00
-#define SNDCTL_MIDI_SETMODE  0xC0046D06
+@table @code
+@item OSS_GETVERSION (0x80044D76)
+[out] Writes the version of OSS that the kernel implements into the
+@code{unsigned int} passed as the argument, packed as
+@code{(major << 16) | (minor << 8) | revision}. Ironclad reports 4.0.2.
 
-// Calls for mixers.
-#define SNDCTL_MIX_READ_VOLUME     0x80044D00
-#define SNDCTL_MIX_READ_PCM        0x80044D04
-#define SNDCTL_MIX_READ_STEREODEVS 0x80044DFB
-#define SNDCTL_MIX_READ_CAPS       0x80044DFC
-#define SNDCTL_MIX_READ_RECMASK    0x80044DFD
-#define SNDCTL_MIX_READ_DEVMASK    0x80044DFE
-#define SNDCTL_MIX_READ_RECSRC     0x80044DFF
-#define SNDCTL_MIX_WRITE_VOLUME    0xC0044D00
-#define SNDCTL_MIX_WRITE_PCM       0xC0044D04
-#define SNDCTL_MIX_WRITE_RECSRC    0xC0044DFF
-@end example
+@item SNDCTL_SYSINFO (0x84E05801)
+[out] Fills an @code{oss_sysinfo} struct describing the sound subsystem as a
+whole: the product name and version, the number of audio devices, mixers, and
+cards present, and the license. Ironclad names its product ``Ironclad Audio''
+and reports the GPL.
+
+@item SNDCTL_MIXERINFO (0xC470580A)
+[in-out] Describes one mixer. The caller sets the @code{Dev} field of the
+@code{oss_mixerinfo} struct to the index of the wanted mixer, or to
+@code{-1} for the first one, and the kernel fills the rest: the mixer's ID,
+its name, the card it belongs to, and its device node in @code{/dev}.
+
+@item SNDCTL_CARDINFO (0xC498580B)
+[in-out] Describes one sound card. The caller sets the @code{Card} field of
+the @code{oss_cardinfo} struct, and the kernel fills the short and long names
+of the card, along with any hardware information it has for it.
+
+@item SNDCTL_AUDIOINFO (0xC49C5807)
+[in-out] Describes one audio device. The caller sets the @code{Dev} field of
+the @code{oss_audioinfo} struct, and the kernel fills the device's name, its
+capabilities, the formats, rates, and channel counts it supports, the card and
+mixer it belongs to, and its device node in @code{/dev}.
+
+@item SNDCTL_AUDIOINFO_EX (0xC49C580D)
+Served identically to @code{SNDCTL_AUDIOINFO}.
+
+@item SNDCTL_ENGINEINFO (0xC49C580C)
+Served identically to @code{SNDCTL_AUDIOINFO}.
+@end table
+
+@subsection DSP playback requests
+
+These are served by the @code{dsp} devices: they control the format of the
+data written to them, the state and fill level of the playback buffer, and the
+volume.
+
+@table @code
+@item SNDCTL_DSP_SPEED (0xC0045002)
+[in-out] Sets the sample rate. Writing a non-zero value makes the device play
+at the closest rate its hardware supports, making sure first that everything
+already queued has been played out; writing zero fetches the current rate
+instead. Either way, the rate in effect after the call is written back to the
+argument.
+
+@item SNDCTL_DSP_STEREO (0xC0045003)
+[in-out] Selects mono or stereo: writing @code{0} selects one channel, writing
+@code{1} selects two. The number of channels in effect, minus one, is written
+back to the argument.
+
+@item SNDCTL_DSP_CHANNELS (0xC0045006)
+[in-out] Sets the number of channels, clamped to one or two, the only counts
+the hardware takes. Writing zero fetches the current count instead. The count
+in effect is written back to the argument.
+
+@item SNDCTL_DSP_SETFMT (0xC0045005)
+[in-out] Sets the sample format. The supported formats are unsigned 8 bit,
+signed 8 bit, and signed little-endian 16, 24, and 32 bit samples; a format
+the device does not support falls back to signed 16 bit little-endian. The
+format in effect is written back to the argument.
+
+@item SNDCTL_DSP_GETFMTS (0x8004500B)
+[out] Writes the mask of the sample formats the device supports.
+
+@item SNDCTL_DSP_GETCAPS (0x8004500F)
+[out] Writes the capabilities of the device: that it can output, that it
+supports trigger control, and that its output is analog.
+
+@item SNDCTL_DSP_GETBLKSIZE (0xC0045004)
+[out] Writes the size in bytes of one fragment (period) of the playback
+buffer.
+
+@item SNDCTL_DSP_GETTRIGGER (0x80045010)
+[out] Writes the current trigger mask; see @code{SNDCTL_DSP_SETTRIGGER}.
+
+@item SNDCTL_DSP_SETTRIGGER (0x40045010)
+[in] Sets the trigger mask. Setting @code{PCM_ENABLE_OUTPUT} starts the
+stream, clearing it stops the stream and resets the position counters.
+
+@item SNDCTL_DSP_HALT (0x5000)
+@itemx SNDCTL_DSP_HALT_OUTPUT (0x5022)
+Stop playback. Everything queued is discarded and the position counters are
+reset, as if the device had just been opened.
+
+@item SNDCTL_DSP_SYNC (0x5001)
+Blocks until everything written to the device has been played out.
+
+@item SNDCTL_DSP_GETODELAY (0x80045017)
+[out] Writes the output delay: the number of bytes written but not played yet.
+
+@item SNDCTL_DSP_GETOSPACE (0x8010500C)
+[out] Fills an @code{audio_buf_info} struct with the fill level of the
+playback buffer: the number of free fragments, the total number of fragments,
+the size of one fragment, and the number of free bytes.
+
+@item SNDCTL_DSP_GETOPTR (0x800C5012)
+[out] Fills a @code{count_info} struct with the play position: the total bytes
+played, the number of fragments played since the last call, and the byte offset
+of the play position within the buffer.
+
+@item SNDCTL_DSP_GETPLAYVOL (0x80045018)
+[out] Writes the playback volume, packed with the left channel in the low byte
+and the right channel in the next one, each one ranging from 0 to 100.
+
+@item SNDCTL_DSP_SETPLAYVOL (0xC0045018)
+[in-out] Sets the playback volume, packed like @code{SNDCTL_DSP_GETPLAYVOL}
+writes it, each channel clamped to 100. The volume in effect is written back to
+the argument.
+
+@item SNDCTL_DSP_POST (0x5008)
+@itemx SNDCTL_DSP_NONBLOCK (0x500E)
+@itemx SNDCTL_DSP_SILENCE (0x501F)
+@itemx SNDCTL_DSP_SKIP (0x5020)
+@itemx SNDCTL_DSP_SUBDIVIDE (0xC0045009)
+@itemx SNDCTL_DSP_SETFRAGMENT (0xC004500A)
+@itemx SNDCTL_DSP_COOKEDMODE (0x4004501E)
+@itemx SNDCTL_DSP_PROFILE (0x40045017)
+@itemx SNDCTL_DSP_LOW_WATER (0x40045022)
+@itemx SNDCTL_DSP_POLICY (0x4004502D)
+@itemx SNDCTL_SETSONG (0x40405902)
+Accepted for compatibility, but ignored: they concern scheduling, buffering
+policies, or features Ironclad does not have, and the device behaves the same
+way with or without them.
+@end table
+
+The remaining DSP requests that OSS defines are not served by Ironclad and
+fail with @code{ENOTTY}: @code{SNDCTL_DSP_BIND_CHANNEL (0xC0045041)},
+@code{SNDCTL_DSP_CURRENT_IPTR (0x80905023)},
+@code{SNDCTL_DSP_CURRENT_OPTR (0x80905024)},
+@code{SNDCTL_DSP_GETCHANNELMASK (0xC0045040)},
+@code{SNDCTL_DSP_GET_CHNORDER (0x8008502A)},
+@code{SNDCTL_DSP_GETERROR (0x80685019)},
+@code{SNDCTL_DSP_GETIPEAKS (0x8100502B)},
+@code{SNDCTL_DSP_GETIPTR (0x800C5011)},
+@code{SNDCTL_DSP_GETISPACE (0x8010500D)},
+@code{SNDCTL_DSP_GETOPEAKS (0x8100502C)},
+@code{SNDCTL_DSP_GET_PLAYTGT_NAMES (0x8DC85027)},
+@code{SNDCTL_DSP_GET_RECSRC_NAMES (0x8DC85025)},
+@code{SNDCTL_DSP_GET_RECSRC (0x80045026)},
+@code{SNDCTL_DSP_GETRECVOL (0x80045029)},
+@code{SNDCTL_DSP_SET_PLAYTGT (0xC0045028)},
+@code{SNDCTL_DSP_SET_RECSRC (0xC0045026)},
+@code{SNDCTL_DSP_SETRECVOL (0xC0045029)},
+@code{SNDCTL_DSP_SETSYNCRO (0x5015)},
+@code{SNDCTL_DSP_SYNCGROUP (0xC048501C)},
+@code{SNDCTL_DSP_SYNCSTART (0x4004501D)},
+@code{SNDCTL_DSP_SETDUPLEX (0x5016)},
+@code{SNDCTL_DSP_HALT_INPUT (0x5021)},
+@code{SNDCTL_DSP_READCTL (0xC11C501A)}, and
+@code{SNDCTL_DSP_WRITECTL (0xC11C501B)}. Most of them concern capture, which
+Ironclad does not implement yet, or the synchronization of several devices,
+which is not something Ironclad does.
+
+@subsection Mixer requests
+
+These are served by the @code{mixer} devices. Ironclad's mixers have a single
+control, the playback volume, which is why the volume and the PCM control are
+the same thing.
+
+@table @code
+@item SNDCTL_MIX_READ_VOLUME (0x80044D00)
+@itemx SNDCTL_MIX_READ_PCM (0x80044D04)
+[out] Writes the current volume, packed with the left channel in the low byte
+and the right channel in the next one, each one ranging from 0 to 100.
+
+@item SNDCTL_MIX_WRITE_VOLUME (0xC0044D00)
+@itemx SNDCTL_MIX_WRITE_PCM (0xC0044D04)
+[in-out] Sets the volume, packed like the read requests write it, each channel
+clamped to 100. The volume in effect is written back to the argument.
+
+@item SNDCTL_MIX_READ_DEVMASK (0x80044DFE)
+@itemx SNDCTL_MIX_READ_STEREODEVS (0x80044DFB)
+[out] Writes the mask of the controls the mixer has, which is the volume and
+the PCM one, and since they are the same control, both bits are set.
+
+@item SNDCTL_MIX_READ_RECMASK (0x80044DFD)
+@itemx SNDCTL_MIX_READ_RECSRC (0x80044DFF)
+@itemx SNDCTL_MIX_READ_CAPS (0x80044DFC)
+@itemx SNDCTL_MIX_WRITE_RECSRC (0xC0044DFF)
+[out] and [in] Writes zero: the mixer has no recording controls, so there is
+no recording mask, no recording source, and no mixer capabilities to report.
+@end table
+
+@subsection MIDI requests
+
+OSS defines a series of requests for MIDI devices,
+@code{SNDCTL_MIDI_INFO (0xC074510C)},
+@code{SNDCTL_MIDI_MTCINPUT (0xC0046D03)},
+@code{SNDCTL_MIDI_PRETIME (0xC0046D00)}, and
+@code{SNDCTL_MIDI_SETMODE (0xC0046D06)}. Ironclad does not provide MIDI
+devices yet, so none of them is served by any device and they all fail with
+@code{ENOTTY}; they are reserved for when MIDI support is added.
 
 @node Networking
 @chapter Networking
