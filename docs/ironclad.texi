@@ -5796,7 +5796,7 @@ compatible, but will not cover aspects that Ironclad doesn't implement.
 @node How OSS works
 @section How OSS works
 
-The principal design goal of the OSS API is agressive simplicity. Standard
+The principal design goal of the OSS API is aggressive simplicity. Standard
 POSIX calls like @code{read}, @code{write}, and @code{devctl}, over
 kernel-exposed objects in @code{/dev}, form the backbone of how OSS is used.
 
